@@ -17,8 +17,73 @@ import re
 import time
 from pathlib import Path
 
-# Who builds: set LEGOSHELF_OWNERS to a comma-separated list, e.g. "Alex,Sam,Grandpa".
-OWNERS = tuple(o.strip() for o in os.environ.get("LEGOSHELF_OWNERS", "Builder 1,Builder 2").split(",") if o.strip())
+# Who builds. Managed from the grown-ups settings (stored in owners.json); LEGOSHELF_OWNERS
+# (comma-separated, e.g. "Alex,Sam,Grandpa") only seeds the list on a fresh install.
+DEFAULT_OWNERS = tuple(o.strip() for o in os.environ.get("LEGOSHELF_OWNERS", "Builder 1,Builder 2").split(",") if o.strip())
+MAX_BUILDERS = 12
+MAX_NAME = 24
+
+
+class Builders:
+    """The builder names shown as filter chips and used to tag sets. Kept in owners.json
+    next to the sets, written temp-file + rename like set.json."""
+
+    def __init__(self, root: Path):
+        self.path = Path(root) / "owners.json"
+
+    def all(self) -> list[str]:
+        try:
+            names = json.loads(self.path.read_text())
+            if isinstance(names, list):
+                return [n for n in names if isinstance(n, str) and n]
+        except (OSError, ValueError):
+            pass
+        return list(DEFAULT_OWNERS)
+
+    def _save(self, names: list[str]) -> list[str]:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(".owners.json.tmp")
+        tmp.write_text(json.dumps(names, ensure_ascii=False))
+        os.replace(tmp, self.path)
+        return names
+
+    @staticmethod
+    def clean(name: str) -> str:
+        n = " ".join((name or "").split())
+        if not n:
+            raise ValueError("A builder needs a name")
+        if len(n) > MAX_NAME:
+            raise ValueError(f"Keep names to {MAX_NAME} characters")
+        if any(c in n for c in ",/\\"):
+            raise ValueError("Names can't contain commas or slashes")
+        if n.casefold() == "everyone":
+            raise ValueError("Everyone is already a chip; pick another name")
+        return n
+
+    def _taken(self, n: str, names: list[str], ignore: str | None = None) -> bool:
+        return any(x.casefold() == n.casefold() and x != ignore for x in names)
+
+    def add(self, name: str) -> list[str]:
+        n, names = self.clean(name), self.all()
+        if self._taken(n, names):
+            raise ValueError(f"{n} is already a builder")
+        if len(names) >= MAX_BUILDERS:
+            raise ValueError(f"That's the maximum of {MAX_BUILDERS} builders")
+        return self._save(names + [n])
+
+    def rename(self, old: str, new: str) -> list[str]:
+        n, names = self.clean(new), self.all()
+        if old not in names:
+            raise KeyError(old)
+        if self._taken(n, names, ignore=old):
+            raise ValueError(f"{n} is already a builder")
+        return self._save([n if x == old else x for x in names])
+
+    def remove(self, name: str) -> list[str]:
+        names = self.all()
+        if name not in names:
+            raise KeyError(name)
+        return self._save([x for x in names if x != name])
 
 
 class Shelf:
@@ -55,6 +120,17 @@ class Shelf:
             except (OSError, ValueError):
                 continue
         return sorted(out, key=lambda s: s.get("added", 0), reverse=True)
+
+    def retag(self, old: str, new: str | None) -> int:
+        """Rename (new) or untag (None) a builder on every set. Returns how many sets changed."""
+        changed = 0
+        for s in self.all():
+            owners = s.get("owners") or []
+            if old in owners:
+                s["owners"] = [new if o == old else o for o in owners if new is not None or o != old]
+                self.put(s)
+                changed += 1
+        return changed
 
     def delete(self, num: str) -> bool:
         d = self.folder(num)

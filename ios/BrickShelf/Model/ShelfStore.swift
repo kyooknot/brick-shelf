@@ -40,7 +40,7 @@ final class ShelfStore {
     private func apply(_ s: Shelf) {
         // Newest first, like the website.
         sets = s.sets.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
-        if !s.owners.isEmpty { owners = s.owners }
+        owners = s.owners
     }
 
     /// Box art and booklet covers are small; keep them all so the shelf looks right offline.
@@ -100,6 +100,32 @@ final class ShelfStore {
             message = error.localizedDescription
         }
         await load()
+    }
+
+    // MARK: builders
+
+    func addBuilder(_ name: String) async {
+        await perform { try await API.addBuilder(name) }
+    }
+
+    /// Renames on the server (which re-tags the sets), then carries this device's
+    /// bookmarks and the selected chip over to the new name.
+    func renameBuilder(_ old: String, to new: String) async {
+        let name = new.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        guard !name.isEmpty, name != old else { return }
+        await perform {
+            try await API.renameBuilder(old, to: name)
+            Bookmarks.rename(old, to: name)
+            if UserDefaults.standard.string(forKey: "builder") == old { UserDefaults.standard.set(name, forKey: "builder") }
+        }
+    }
+
+    /// Removes the builder; their sets stay on the shelf, untagged.
+    func removeBuilder(_ name: String) async {
+        await perform {
+            try await API.removeBuilder(name)
+            if UserDefaults.standard.string(forKey: "builder") == name { UserDefaults.standard.set(everyone, forKey: "builder") }
+        }
     }
 
     // MARK: offline manuals

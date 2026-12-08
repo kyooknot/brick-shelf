@@ -299,3 +299,76 @@ struct SettingsView: View {
         }
     }
 }
+
+/// Grown-ups: who builds. Each name is a chip on the shelf and a tag on sets.
+struct BuildersView: View {
+    @Environment(ShelfStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var newName = ""
+    @State private var renaming: String?
+    @State private var renameTo = ""
+    @State private var removing: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    ForEach(store.owners, id: \.self) { name in
+                        HStack {
+                            OwnerChip(name: name)
+                            Spacer()
+                            Button("Rename") { renameTo = name; renaming = name }
+                                .buttonStyle(.borderless)
+                        }
+                        .swipeActions {
+                            Button("Remove", role: .destructive) { removing = name }
+                        }
+                    }
+                } footer: {
+                    Text("Renaming keeps each builder's sets and bookmarks. Removing someone leaves their sets on the shelf, just untagged. Swipe a name to remove it.")
+                }
+                Section("Add a builder") {
+                    HStack {
+                        TextField("Name", text: $newName)
+                            .textInputAutocapitalization(.words)
+                            .submitLabel(.done)
+                            .onSubmit(add)
+                        Button("Add", action: add)
+                            .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                if let m = store.message {
+                    Section { Text(m).foregroundStyle(Theme.ink2) }
+                }
+            }
+            .navigationTitle("Builders")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .onAppear { store.message = nil }
+            .onDisappear { store.message = nil }
+            .alert("Rename \(renaming ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $renameTo)
+                Button("Rename") {
+                    if let old = renaming { Task { await store.renameBuilder(old, to: renameTo) } }
+                }
+                Button("Cancel", role: .cancel) {}
+            }
+            .confirmationDialog("Remove \(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+                                titleVisibility: .visible) {
+                Button("Remove", role: .destructive) {
+                    if let name = removing { Task { await store.removeBuilder(name) } }
+                }
+            } message: {
+                Text("Their sets stay on the shelf, just untagged.")
+            }
+        }
+    }
+
+    private func add() {
+        let name = newName.trimmingCharacters(in: .whitespaces)
+        guard !name.isEmpty else { return }
+        newName = ""
+        store.message = nil
+        Task { await store.addBuilder(name) }
+    }
+}

@@ -3,7 +3,7 @@ import json, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from legoshelf import sources as S
-from legoshelf.shelf import Shelf, booklet_filename
+from legoshelf.shelf import Builders, Shelf, booklet_filename
 
 
 def page(entry):
@@ -115,6 +115,36 @@ def test_removing_a_set_moves_it_to_the_trash():
         assert sh.get("77093")["name"] == "Ocarina"
         assert sh.delete("77093") and sh.get("77093") is None
         assert len(list((Path(d) / "trash").iterdir())) == 1
+
+
+def test_builders_add_rename_remove_and_retag_sets():
+    with tempfile.TemporaryDirectory() as d:
+        b, sh = Builders(Path(d)), Shelf(Path(d))
+        assert b.all() == ["Builder 1", "Builder 2"]          # nothing saved yet: the defaults
+        assert b.add("  Alex   Smith ") == ["Builder 1", "Builder 2", "Alex Smith"]
+        for bad in ("", "   ", "alex smith", "A,B", "A/B", "everyone", "x" * 25):
+            try:
+                b.add(bad)
+            except ValueError:
+                pass
+            else:
+                raise AssertionError(f"{bad!r} should be refused")
+        sh.put({"number": "1", "added": 1, "owners": ["Builder 1", "Alex Smith"]})
+        sh.put({"number": "2", "added": 2, "owners": ["Builder 2"]})
+        assert b.rename("Alex Smith", "Alex") == ["Builder 1", "Builder 2", "Alex"]
+        assert sh.retag("Alex Smith", "Alex") == 1 and sh.get("1")["owners"] == ["Builder 1", "Alex"]
+        assert b.rename("Alex", "ALEX")[-1] == "ALEX"         # a case-only rename is allowed
+        assert b.remove("Builder 1") == ["Builder 2", "ALEX"]
+        assert sh.retag("Builder 1", None) == 1 and sh.get("1")["owners"] == ["Alex"]
+        assert sh.get("2")["owners"] == ["Builder 2"]          # untouched
+        assert Builders(Path(d)).all() == ["Builder 2", "ALEX"]  # persisted
+        for fn, args in ((b.rename, ("Nobody", "X")), (b.remove, ("Nobody",))):
+            try:
+                fn(*args)
+            except KeyError:
+                pass
+            else:
+                raise AssertionError("unknown builder should raise KeyError")
 
 
 if __name__ == "__main__":

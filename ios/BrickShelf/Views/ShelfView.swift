@@ -14,6 +14,7 @@ struct ShelfView: View {
     @State private var showPIN = false
     @State private var showAdd = false
     @State private var showSettings = false
+    @State private var showBuilders = false
     @State private var path: [String] = []
     @State private var reading: ReaderTarget?
 
@@ -80,6 +81,7 @@ struct ShelfView: View {
         .sheet(isPresented: $showPIN) { PINSheet() }
         .sheet(isPresented: $showAdd) { AddSetView(onAdded: { path = [$0] }) }
         .sheet(isPresented: $showSettings) { SettingsView() }
+        .sheet(isPresented: $showBuilders) { BuildersView() }
         .alert("Something went wrong", isPresented: Binding(get: { store.message != nil },
                                                              set: { if !$0 { store.message = nil } })) {
             Button("OK", role: .cancel) {}
@@ -202,6 +204,7 @@ struct ShelfView: View {
             if store.isAdmin {
                 Button { showAdd = true } label: { Label("Add a set", systemImage: "plus") }
                 Menu {
+                    Button { showBuilders = true } label: { Label("Builders", systemImage: "person.2") }
                     Button { showSettings = true } label: { Label("Manuals on this device", systemImage: "arrow.down.circle") }
                     Button(role: .destructive) { store.lock() } label: { Label("Lock grown-ups mode", systemImage: "lock") }
                 } label: { Label("Grown-ups", systemImage: "lock.open.fill") }

@@ -28,13 +28,14 @@ from pydantic import BaseModel
 from . import admin as A
 from . import mega as M
 from . import sources as S
-from .shelf import OWNERS, Shelf, booklet_filename
+from .shelf import Builders, Shelf, booklet_filename
 
 log = logging.getLogger("legoshelf")
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("LEGOSHELF_DATA", "/srv/lego"))
 
 shelf = Shelf(DATA)
+builders = Builders(DATA)
 catalog = M.Catalog(DATA / "mega-catalog.json")
 app = FastAPI(title="BRICK Shelf")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -195,14 +196,53 @@ class Owners(BaseModel):
 
 
 def _owners(xs: list[str]) -> list[str]:
-    return [o for o in OWNERS if o in xs]
+    return [o for o in builders.all() if o in xs]
+
+
+class Builder(BaseModel):
+    name: str
+
+
+@app.get("/api/owners")
+async def list_builders():
+    return {"owners": builders.all()}
+
+
+@app.post("/api/owners", dependencies=[Depends(A.require_admin)])
+async def add_builder(body: Builder):
+    try:
+        return {"owners": builders.add(body.name)}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.put("/api/owners/{name}", dependencies=[Depends(A.require_admin)])
+async def rename_builder(name: str, body: Builder):
+    """Renames the builder and re-tags every set they were on."""
+    try:
+        owners = builders.rename(name, body.name)
+    except KeyError:
+        raise HTTPException(404, f"{name} isn't a builder")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"owners": owners, "sets_updated": shelf.retag(name, Builders.clean(body.name))}
+
+
+@app.delete("/api/owners/{name}", dependencies=[Depends(A.require_admin)])
+async def remove_builder(name: str):
+    """Removes the builder and untags them from every set (the sets stay)."""
+    try:
+        owners = builders.remove(name)
+    except KeyError:
+        raise HTTPException(404, f"{name} isn't a builder")
+    return {"owners": owners, "sets_updated": shelf.retag(name, None)}
 
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     sets = [public(s) for s in shelf.all()]
     return templates.TemplateResponse(request, "index.html",
-                                      {"sets": sets, "owners": OWNERS, "admin": A.is_admin(request)})
+                                      {"sets": sets, "owners": builders.all(), "admin": A.is_admin(request)})
 
 
 class Pin(BaseModel):
@@ -230,7 +270,7 @@ async def me(request: Request):
 
 @app.get("/api/sets")
 async def list_sets():
-    return {"owners": OWNERS, "sets": [public(s) for s in shelf.all()]}
+    return {"owners": builders.all(), "sets": [public(s) for s in shelf.all()]}
 
 
 @app.get("/api/sets/{num}")

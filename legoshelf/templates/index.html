@@ -12,7 +12,7 @@
 <body>
 <header class="top">
   <div class="brand"><img src="/static/brick.svg" alt="" width="34" height="34"><h1>BRICK Shelf</h1>
-    {% if admin %}<button class="small lockbtn" id="lock">Lock admin</button>
+    {% if admin %}<button class="small lockbtn" id="builders-btn" aria-expanded="false">Builders</button><button class="small" id="lock">Lock admin</button>
     {% else %}<button class="small lockbtn" id="unlock">Grown-ups</button>{% endif %}</div>
   <form id="pinform" class="add" hidden autocomplete="off">
     <label for="pin" class="sr">Admin PIN</label>
@@ -29,6 +29,17 @@
     </fieldset>
     <button type="submit">Find</button>
   </form>
+  <section id="builders" class="builders" hidden aria-label="Builders">
+    <ul class="results">
+      {% for o in owners %}<li><span class="rname"><b>{{ o }}</b></span>
+        <button class="small" data-brename="{{ o }}">Rename</button><button class="small" data-bremove="{{ o }}">Remove</button></li>{% endfor %}
+    </ul>
+    <form id="addbuilder" class="add" autocomplete="off">
+      <label for="bname" class="sr">New builder's name</label>
+      <input id="bname" maxlength="24" placeholder="New builder's name" required>
+      <button type="submit">Add builder</button>
+    </form>
+  </section>
   <p id="msg" class="msg" role="status"></p>
   <ul id="results" class="results" hidden></ul>
   {% else %}
@@ -103,6 +114,15 @@ $('#pinform').addEventListener('submit', async e => {
   catch (err) { msg(err.message); $('#pin').value = ''; }
 });
 $('#lock')?.addEventListener('click', async () => { await api('POST', '/api/admin/lock'); location.reload(); });
+$('#builders-btn')?.addEventListener('click', e => {
+  const open = $('#builders').hidden; $('#builders').hidden = !open; e.target.setAttribute('aria-expanded', open);
+  if (open) $('#bname').focus();
+});
+$('#addbuilder')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/owners', {name: $('#bname').value}); location.reload(); }
+  catch (err) { msg(err.message); }
+});
 $('#add')?.addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('#q').value.trim(), list = $('#results');
@@ -132,6 +152,17 @@ document.addEventListener('click', async e => {
       brand = brand === t.dataset.brand ? '' : t.dataset.brand;
       $$('.brandchip').forEach(c => c.classList.toggle('on', c.dataset.brand === brand));
       applyFilter();
+    }
+    if (t.dataset.brename) {
+      const name = prompt(`New name for ${t.dataset.brename}`, t.dataset.brename);
+      if (name && name.trim() !== t.dataset.brename) {
+        await api('PUT', `/api/owners/${encodeURIComponent(t.dataset.brename)}`, {name});
+        if (who === t.dataset.brename) try { localStorage.setItem('who', name.trim()); } catch {}
+        location.reload();
+      }
+    }
+    if (t.dataset.bremove && confirm(`Remove ${t.dataset.bremove}? Their sets stay on the shelf, just untagged.`)) {
+      await api('DELETE', `/api/owners/${encodeURIComponent(t.dataset.bremove)}`); location.reload();
     }
     if (t.dataset.pick) { t.disabled = true; return addSet(t.dataset.pick); }
     if (t.dataset.retry) { await api('POST', `/api/sets/${t.dataset.retry}/retry`); location.reload(); }

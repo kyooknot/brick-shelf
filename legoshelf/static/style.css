@@ -104,3 +104,9 @@ span.chip.mini { cursor: default; }
 .upl input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
 .empty { color: var(--ink-2); grid-column: 1 / -1; text-align: center; padding: 40px 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Grown-ups: manage builders */
+.builders { margin: .5rem 0 1rem; }
+.builders .results li { gap: .5rem; }
+.builders .rname { flex: 1; }
+#builders-btn + #lock { margin-left: 6px; }

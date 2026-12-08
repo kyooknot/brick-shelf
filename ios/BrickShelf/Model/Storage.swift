@@ -109,6 +109,17 @@ enum Bookmarks {
         d.set(Date().timeIntervalSince1970, forKey: "when|\(builder)|\(set)")
     }
 
+    /// Moves every bookmark from one builder name to another (after a rename).
+    static func rename(_ old: String, to new: String) {
+        for key in d.dictionaryRepresentation().keys {
+            for kind in ["page", "last", "when"] where key.hasPrefix("\(kind)|\(old)|") {
+                let rest = key.dropFirst(kind.count + old.count + 2)
+                d.set(d.object(forKey: key), forKey: "\(kind)|\(new)|\(rest)")
+                d.removeObject(forKey: key)
+            }
+        }
+    }
+
     /// The booklet this builder last read in a set, and when.
     static func last(_ builder: String, set: String) -> (pdf: String, when: Date)? {
         guard let pdf = d.string(forKey: "last|\(builder)|\(set)") else { return nil }

@@ -27,7 +27,7 @@ sudo mkdir -p /etc/legoshelf && sudo install -m 600 /dev/null /etc/legoshelf/env
 sudo tee /etc/legoshelf/env >/dev/null <<EOF
 LEGOSHELF_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 LEGOSHELF_ADMIN_PIN_HASH=<output of the hash_pin command above>
-LEGOSHELF_OWNERS=Alex,Sam,Grandpa
+LEGOSHELF_OWNERS=Alex,Sam,Grandpa   # optional: starting builders; manage them later in the app
 EOF
 
 sudo cp deploy/legoshelf.service /etc/systemd/system/   # edit paths/user/proxy IP first
@@ -42,7 +42,9 @@ Then open `http://<server>:8080`. Run it behind a reverse proxy for HTTPS, and s
 | `LEGOSHELF_DATA` | where manuals live (default `/srv/lego`) |
 | `LEGOSHELF_SECRET` | signs admin tokens; changing it signs every device out |
 | `LEGOSHELF_ADMIN_PIN_HASH` | PBKDF2 hash of the admin PIN (`legoshelf.admin.hash_pin`) |
-| `LEGOSHELF_OWNERS` | comma-separated builder names shown as filter chips (default `Builder 1,Builder 2`) |
+| `LEGOSHELF_OWNERS` | starting builder names for a fresh install (default `Builder 1,Builder 2`). After that, builders are managed in the app and saved in `owners.json` in the data folder |
+
+**Builders** (the people whose sets and bookmarks the shelf tracks) are managed by a grown-up: on the website, unlock with the PIN and tap **Builders**; in the app, it's in the grown-ups menu. Renaming someone re-tags all their sets; removing someone leaves their sets on the shelf, untagged.
 
 **Keep it on your LAN** (or behind your proxy's access control). Browsing and reading need no PIN.
 
@@ -80,7 +82,11 @@ re-tagging, uploading and removing need the **admin PIN**. `POST /api/admin/unlo
 | `GET /api/me` · `POST /api/admin/unlock` · `POST /api/admin/lock` | admin state / PIN → token / sign out |
 | `POST /api/sets` `{query, owners}` 🔒 | set number or 12/13-digit barcode; downloads in the background |
 | `POST /api/sets/<num>/retry` 🔒 | retry a failed fetch |
-| `PUT /api/sets/<num>/owners` `{owners}` 🔒 | owners must be names from `LEGOSHELF_OWNERS` |
+| `PUT /api/sets/<num>/owners` `{owners}` 🔒 | owners must be current builders |
+| `GET /api/owners` | the builders |
+| `POST /api/owners` `{name}` 🔒 | add a builder (unique, ≤ 24 characters, no commas or slashes) |
+| `PUT /api/owners/<name>` `{name}` 🔒 | rename a builder and re-tag their sets |
+| `DELETE /api/owners/<name>` 🔒 | remove a builder; their sets are untagged, not removed |
 | `POST /api/sets/<num>/upload` 🔒 | multipart `file` (+ `name`, `owners`) for sets the publisher doesn't host |
 | `DELETE /api/sets/<num>` 🔒 | moves to trash |
 | `/files/<num>/<file>` | the PDFs and images; HTTP Range works (206), which PDF readers need |
@@ -95,6 +101,8 @@ Native SwiftUI app that reads the API above.
 - **Offline:** box art, covers and each opened manual are cached; a grown-ups option saves every manual.
 - **Grown-ups:** the same admin PIN (token kept in the keychain). Add by number, MEGA code, barcode
   or name, including a camera barcode/set-number scanner; tag owners, rename, retry, remove.
+  **Builders** in the grown-ups menu adds, renames or removes builders; a rename carries that
+  builder's bookmarks on the device across.
 
 To build it: open `ios/BrickShelf.xcodeproj`, set **your own** bundle identifier and signing team,
 and change `API.base` in `ios/BrickShelf/Model/API.swift` to your server's URL. App icon:
@@ -103,6 +111,11 @@ and change `API.base` in `ios/BrickShelf/Model/API.swift` to your server's URL. 
 ## Tests
 
 `python3 tests/test_logic.py` (needs the Python packages above).
+
+## Licence
+
+MIT; see `LICENSE`. The bundled fonts (Fredoka, Nunito Sans) are under the SIL Open Font Licence (`ios/BrickShelf/Fonts/OFL-*.txt`).
+LEGO® and MEGA are trademarks of their owners; theme logos are included for identification only.
 
 ## Backups
 

@@ -50,6 +50,22 @@ enum API {
         let _: Ignored = try await send("DELETE", "/api/sets/\(number)")
     }
 
+    // Builders (grown-ups settings). Names go in the path, so they're percent-encoded.
+    private static func builderPath(_ name: String) -> String {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/?#")
+        return "/api/owners/" + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
+    }
+    static func addBuilder(_ name: String) async throws {
+        let _: Ignored = try await send("POST", "/api/owners", json: ["name": name])
+    }
+    static func renameBuilder(_ old: String, to new: String) async throws {
+        let _: Ignored = try await send("PUT", builderPath(old), json: ["name": new])
+    }
+    static func removeBuilder(_ name: String) async throws {
+        let _: Ignored = try await send("DELETE", builderPath(name))
+    }
+
     // MARK: plumbing
 
     struct Added: Decodable { let already: Bool; let set: BrickSet }
