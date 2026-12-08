@@ -1,0 +1,22 @@
+[Unit]
+Description=BRICK Shelf (building-instruction manuals)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=legoshelf
+Group=legoshelf
+WorkingDirectory=/opt/legoshelf
+Environment=LEGOSHELF_DATA=/srv/lego
+# /etc/legoshelf/env (mode 600): LEGOSHELF_SECRET, LEGOSHELF_ADMIN_PIN_HASH, optionally LEGOSHELF_OWNERS
+EnvironmentFile=/etc/legoshelf/env
+ExecStart=/usr/bin/python3 -m uvicorn legoshelf.main:app --host 0.0.0.0 --port 8080 --proxy-headers --forwarded-allow-ips 127.0.0.1   # set to your reverse proxy's IP
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/lego
+
+[Install]
+WantedBy=multi-user.target

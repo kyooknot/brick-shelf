@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BRICK Shelf</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&display=swap">
+<link rel="stylesheet" href="/static/style.css">
+<link rel="icon" href="/static/brick.svg">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="/static/brick.svg" alt="" width="34" height="34"><h1>BRICK Shelf</h1>
+    {% if admin %}<button class="small lockbtn" id="lock">Lock admin</button>
+    {% else %}<button class="small lockbtn" id="unlock">Grown-ups</button>{% endif %}</div>
+  <form id="pinform" class="add" hidden autocomplete="off">
+    <label for="pin" class="sr">Admin PIN</label>
+    <input id="pin" type="password" inputmode="numeric" placeholder="Admin PIN" required>
+    <button type="submit">Unlock</button>
+  </form>
+  {% if admin %}
+  <form id="add" class="add" autocomplete="off">
+    <label for="q" class="sr">Set name, number or box barcode</label>
+    <input id="q" name="q" placeholder="Set name, number or box barcode" required>
+    <fieldset class="who">
+      <legend class="sr">Whose set</legend>
+      {% for o in owners %}<label class="chip"><input type="checkbox" name="owner" value="{{ o }}"><span>{{ o }}</span></label>{% endfor %}
+    </fieldset>
+    <button type="submit">Find</button>
+  </form>
+  <p id="msg" class="msg" role="status"></p>
+  <ul id="results" class="results" hidden></ul>
+  {% else %}
+  <div class="add">
+    <label for="local" class="sr">Search the shelf</label>
+    <input id="local" type="search" placeholder="Search the shelf: name, number or theme" autocomplete="off">
+  </div>
+  <p id="msg" class="msg" role="status"></p>{% endif %}
+</header>
+
+<nav class="filter" aria-label="Show sets for">
+  <button class="chip on" data-who="">Everyone <b>{{ sets|length }}</b></button>
+  {% for o in owners %}<button class="chip" data-who="{{ o }}">{{ o }} <b></b></button>{% endfor %}
+  {% if sets|selectattr("brand", "equalto", "MEGA")|list %}
+  <span class="sep" aria-hidden="true"></span>
+  <button class="chip brandchip" data-brand="LEGO">LEGO</button><button class="chip brandchip" data-brand="MEGA">MEGA</button>
+  {% endif %}
+</nav>
+
+<main id="grid" class="grid">
+{% for s in sets %}
+  <article class="set" data-owners="{{ (s.owners or [])|join(',') }}" data-brand="{{ s.brand }}" data-text="{{ (s.number ~ ' ' ~ (s.name or '') ~ ' ' ~ (s.theme or '') ~ ' ' ~ s.brand)|lower }}" data-num="{{ s.number }}">
+    <div class="box">{% if s.image %}<img src="{{ s.image }}" alt="" loading="lazy">{% else %}<span class="nobox">{{ s.number }}</span>{% endif %}</div>
+    <div class="body">
+      <p class="meta"><span class="num">{{ s.number }}</span>{% if s.theme %} · {{ s.theme }}{% endif %}{% if s.year %} · {{ s.year }}{% endif %}</p>
+      <h2>{{ s.name or ("Set " ~ s.number) }}{% if admin %} <button class="rename" data-rename="{{ s.number }}" data-name="{{ s.name }}" aria-label="Rename">✎</button>{% endif %}</h2>
+      {% if s.pieces %}<p class="pieces">{{ "{:,}".format(s.pieces) }} pieces{% if s.age %} · ages {{ s.age }}{% endif %}</p>{% endif %}
+      {% if s.status == "downloading" %}<p class="state busy">Downloading manuals…</p>
+      {% elif s.status == "failed" %}<p class="state bad">{{ s.error }}</p>
+        {% if admin %}<p class="row"><button class="small" data-retry="{{ s.number }}">Try again</button>
+        <label class="small upl">Upload a PDF<input type="file" accept="application/pdf" data-upload="{{ s.number }}"></label></p>{% endif %}
+      {% endif %}
+      <ul class="books">
+      {% for b in s.booklets if b.pdf and not b.info %}<li><a href="{{ b.pdf }}" target="_blank" rel="noopener">{{ b.label }}</a></li>{% endfor %}
+      {% for b in s.booklets if b.pdf and b.info %}<li><a class="extra" href="{{ b.pdf }}" target="_blank" rel="noopener">{{ b.label }}</a></li>{% endfor %}
+      <li class="brandmark"><img src="/static/{{ 'mega.png' if s.brand == 'MEGA' else 'lego.svg' }}" alt="{{ s.brand }} set" title="{{ s.brand }} set" height="34"></li>
+      </ul>
+      <div class="owners">
+        {% if admin %}
+        {% for o in owners %}<label class="chip mini"><input type="checkbox" data-own="{{ s.number }}" value="{{ o }}" {% if o in (s.owners or []) %}checked{% endif %}><span>{{ o }}</span></label>{% endfor %}
+        <button class="del" data-del="{{ s.number }}" title="Remove from shelf" aria-label="Remove {{ s.name or s.number }} from shelf">×</button>
+        {% else %}{% for o in s.owners or [] %}<span class="chip mini on">{{ o }}</span>{% endfor %}{% endif %}
+      </div>
+    </div>
+  </article>
+{% else %}
+  <p class="empty">No manuals yet.{% if admin %} Type a set name or number above to get the first one.{% endif %}</p>
+{% endfor %}
+</main>
+
+<script>
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const msg = t => { $('#msg').textContent = t || ''; };
+async function api(method, url, body) {
+  const r = await fetch(url, {method, headers: body instanceof FormData ? {} : {'Content-Type': 'application/json'},
+                              body: body instanceof FormData ? body : body && JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || `Error ${r.status}`);
+  return j;
+}
+const owners = () => $$('input[name=owner]:checked').map(x => x.value);
+async function addSet(query) {
+  msg('Looking it up…');
+  try { await api('POST', '/api/sets', {query, owners: owners()}); location.reload(); }
+  catch (err) { msg(err.message); }
+}
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+$('#unlock')?.addEventListener('click', () => { $('#pinform').hidden = false; $('#pin').focus(); });
+$('#pinform').addEventListener('submit', async e => {
+  e.preventDefault();
+  try { await api('POST', '/api/admin/unlock', {pin: $('#pin').value}); location.reload(); }
+  catch (err) { msg(err.message); $('#pin').value = ''; }
+});
+$('#lock')?.addEventListener('click', async () => { await api('POST', '/api/admin/lock'); location.reload(); });
+$('#add')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  const q = $('#q').value.trim(), list = $('#results');
+  list.hidden = true;
+  if (/^\d{3,7}(-\d+)?$|^\d{12,13}$|^[A-Za-z]{3}\d{2}$/.test(q.replace(/\s+/g, ''))) return addSet(q);
+  msg('Searching…');
+  try {
+    const {results} = await api('GET', '/api/search?q=' + encodeURIComponent(q));
+    if (!results.length) return msg(`No sets called "${q}". Try fewer words, or the number on the box.`);
+    msg(`${results.length} set${results.length > 1 ? 's' : ''} found. Pick yours:`);
+    list.innerHTML = results.map(r => `<li>
+      ${r.image ? `<img src="${esc(r.image)}" alt="" loading="lazy">` : '<span class="noimg"></span>'}
+      <span class="rname"><b>${esc(r.name)}</b><small>${r.brand === 'MEGA' ? '<span class="mega">MEGA</span> ' : ''}${esc(r.number)}${r.theme ? ' · ' + esc(r.theme) : ''}${r.year ? ' · ' + esc(r.year) : ''}</small></span>
+      ${r.on_shelf ? '<span class="have">On the shelf</span>' : `<button class="small" data-pick="${esc(r.number)}">Get manual</button>`}
+    </li>`).join('');
+    list.hidden = false;
+  } catch (err) { msg(err.message); }
+});
+document.addEventListener('click', async e => {
+  const t = e.target;
+  try {
+    if (t.dataset.rename) {
+      const name = prompt('Name for this set', t.dataset.name || '');
+      if (name) { await api('PUT', `/api/sets/${t.dataset.rename}/name`, {name}); location.reload(); }
+    }
+    if (t.dataset.brand !== undefined && t.classList.contains('brandchip')) {
+      brand = brand === t.dataset.brand ? '' : t.dataset.brand;
+      $$('.brandchip').forEach(c => c.classList.toggle('on', c.dataset.brand === brand));
+      applyFilter();
+    }
+    if (t.dataset.pick) { t.disabled = true; return addSet(t.dataset.pick); }
+    if (t.dataset.retry) { await api('POST', `/api/sets/${t.dataset.retry}/retry`); location.reload(); }
+    if (t.dataset.del && confirm(`Remove set ${t.dataset.del} from the shelf? The files are kept in the trash folder.`)) {
+      await api('DELETE', `/api/sets/${t.dataset.del}`); location.reload();
+    }
+    if (t.dataset.who !== undefined) {
+      $$('.filter .chip').forEach(c => c.classList.toggle('on', c === t));
+      try { localStorage.setItem('who', t.dataset.who); } catch {}
+      who = t.dataset.who; applyFilter();
+    }
+  } catch (err) { msg(err.message); }
+});
+document.addEventListener('change', async e => {
+  const t = e.target;
+  try {
+    if (t.dataset.own) {
+      const owners = $$(`input[data-own="${t.dataset.own}"]:checked`).map(x => x.value);
+      await api('PUT', `/api/sets/${t.dataset.own}/owners`, {owners});
+      t.closest('.set').dataset.owners = owners.join(',');
+    }
+    if (t.dataset.upload && t.files[0]) {
+      const f = new FormData(); f.append('file', t.files[0]);
+      msg('Uploading…'); await api('POST', `/api/sets/${t.dataset.upload}/upload`, f); location.reload();
+    }
+  } catch (err) { msg(err.message); }
+});
+function applyFilter() {
+  const words = ($('#local')?.value || '').toLowerCase().split(/\s+/).filter(Boolean);
+  let shown = 0;
+  $$('.set').forEach(s => {
+    s.hidden = (!!who && !s.dataset.owners.split(',').includes(who)) || (!!brand && s.dataset.brand !== brand)
+      || !words.every(w => s.dataset.text.includes(w));
+    if (!s.hidden) shown++;
+  });
+  msg(words.length && !shown ? 'Nothing on the shelf matches that.' : '');
+}
+$('#local')?.addEventListener('input', applyFilter);
+let brand = '';
+let who = ''; try { who = localStorage.getItem('who') || ''; } catch {}
+const pick = $$('.filter .chip').find(c => c.dataset.who === who); if (pick && who) pick.click();
+$$('.filter .chip').forEach(c => { if (c.dataset.who) c.querySelector('b').textContent = $$('.set').filter(s => s.dataset.owners.split(',').includes(c.dataset.who)).length; });
+if ($('.state.busy')) setTimeout(() => location.reload(), 4000);
+</script>
+</body>
+</html>

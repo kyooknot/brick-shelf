@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Fredoka-500.ttf</string>
+		<string>Fredoka-600.ttf</string>
+		<string>Fredoka-700.ttf</string>
+		<string>NunitoSans-400.ttf</string>
+		<string>NunitoSans-600.ttf</string>
+		<string>NunitoSans-700.ttf</string>
+		<string>NunitoSans-800.ttf</string>
+	</array>
+</dict>
+</plist>

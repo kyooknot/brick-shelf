@@ -1,0 +1,194 @@
+import SwiftUI
+import UIKit
+
+/// The website's palette (legoshelf/static/style.css): a baseplate-grey ground, brick red
+/// for action, LEGO-box yellow for the owner chips. Each colour has its dark-mode twin.
+enum Theme {
+    static let ground = adaptive(light: 0xeef0f3, dark: 0x14161a)
+    static let panel = adaptive(light: 0xffffff, dark: 0x1d2026)
+    static let tile = adaptive(light: 0xf7f8fa, dark: 0x262a31)
+    static let ink = adaptive(light: 0x1b1d22, dark: 0xeceef2)
+    static let ink2 = adaptive(light: 0x555a66, dark: 0xa3a9b6)
+    static let line = adaptive(light: 0xd9dde4, dark: 0x333842)
+    static let brick = adaptive(light: 0xc8102e, dark: 0xe2334d)
+    static let yellow = adaptive(light: 0xffcf00, dark: 0xf5c400)
+    static let yellowInk = Color(hex: 0x2a2100)
+    static let bad = adaptive(light: 0xa3122a, dark: 0xff7085)
+    static let busy = adaptive(light: 0x1f5fbf, dark: 0x7fb0ff)
+    static let mega = Color(hex: 0xf26a1b)
+
+    // The website's faces, bundled (OFL, in Fonts/): Fredoka for display, Nunito Sans for text.
+    static func display(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
+        .custom(fredoka(weight), fixedSize: size)
+    }
+
+    /// Nunito Sans at a system text style's size, scaling with Dynamic Type.
+    static func text(_ style: Font.TextStyle, _ weight: Font.Weight? = nil) -> Font {
+        let (size, w): (CGFloat, Font.Weight) = switch style {
+            case .largeTitle: (34, .regular)
+            case .title: (28, .regular)
+            case .title2: (22, .regular)
+            case .title3: (20, .regular)
+            case .headline: (17, .bold)
+            case .callout: (16, .regular)
+            case .subheadline: (15, .regular)
+            case .footnote: (13, .regular)
+            case .caption: (12, .regular)
+            case .caption2: (11, .regular)
+            default: (17, .regular)
+        }
+        return .custom(nunito(weight ?? w), size: size, relativeTo: style)
+    }
+
+    static func fredoka(_ w: Font.Weight) -> String {
+        switch w {
+        case .bold, .heavy, .black: "Fredoka-Bold"
+        case .semibold: "Fredoka-SemiBold"
+        default: "Fredoka-Medium"
+        }
+    }
+
+    static func nunito(_ w: Font.Weight) -> String {
+        switch w {
+        case .heavy, .black: "NunitoSans-ExtraBold"
+        case .bold: "NunitoSans-Bold"
+        case .semibold, .medium: "NunitoSans-SemiBold"
+        default: "NunitoSans-Regular"
+        }
+    }
+
+    private static func adaptive(light: UInt32, dark: UInt32) -> Color {
+        Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light) })
+    }
+}
+
+extension UIColor {
+    convenience init(hex: UInt32) {
+        self.init(red: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255,
+                  blue: CGFloat(hex & 0xff) / 255, alpha: 1)
+    }
+}
+
+extension Color {
+    init(hex: UInt32) { self.init(uiColor: UIColor(hex: hex)) }
+}
+
+/// The site's brick mark (static/brick.svg), drawn rather than shipped as an image.
+struct BrickMark: View {
+    var size: CGFloat = 30
+    var body: some View {
+        Canvas { ctx, sz in
+            let k = sz.width / 64
+            func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ rad: CGFloat, _ c: Color) {
+                ctx.fill(Path(roundedRect: CGRect(x: x * k, y: y * k, width: w * k, height: h * k),
+                              cornerRadius: rad * k), with: .color(c))
+            }
+            let red = Color(hex: 0xc8102e), shine = Color(hex: 0xe8455e)
+            r(4, 22, 56, 36, 5, red); r(10, 10, 16, 14, 4, red); r(38, 10, 16, 14, 4, red)
+            r(10, 10, 16, 5, 2.5, shine); r(38, 10, 16, 5, 2.5, shine); r(4, 22, 56, 6, 3, shine)
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Red LEGO square or the Mega Bloks logo, as on the website's cards.
+/// The theme's wordmark (Assets: Themes/<name>), on the card itself. Colourful logos draw as
+/// they are; flat white ones are template images, tinted the text colour so they read in
+/// light and dark. Themes without a logo ("Other") draw nothing.
+struct ThemeBadge: View {
+    let theme: String
+    var height: CGFloat = 22
+
+    static func asset(_ theme: String) -> String? {
+        let slug = theme.folding(options: .diacriticInsensitive, locale: nil).lowercased().filter(\.isLetter)
+        let name = "Themes/\(slug)"
+        return UIImage(named: name) == nil ? nil : name
+    }
+
+    var body: some View {
+        if let name = Self.asset(theme) {
+            // Wide wordmarks (Technic, Creator) shrink to fit rather than crowd the card.
+            Image(name).resizable().scaledToFit()
+                .foregroundStyle(Theme.ink)
+                .frame(maxWidth: height * 3.4, maxHeight: height * 1.3)
+                .accessibilityLabel(theme)
+        }
+    }
+}
+
+struct BrandBadge: View {
+    let mega: Bool
+    var height: CGFloat = 22
+    var body: some View {
+        Group {
+            if mega {
+                Image("MegaLogo").resizable().scaledToFit()
+            } else {
+                ZStack {
+                    RoundedRectangle(cornerRadius: height * 0.1).fill(Color(hex: 0xe3000b))
+                    RoundedRectangle(cornerRadius: height * 0.07)
+                        .strokeBorder(Color(hex: 0xffd500), lineWidth: height * 0.05).padding(height * 0.06)
+                    Text("LEGO").font(.system(size: height * 0.3, weight: .black)).foregroundStyle(.white)
+                        .rotationEffect(.degrees(-8))
+                }
+                .aspectRatio(1, contentMode: .fit)
+            }
+        }
+        .frame(height: height)
+        .accessibilityLabel(mega ? "MEGA" : "LEGO")
+    }
+}
+
+/// A yellow owner chip; `selected` false draws it outlined, for pickers.
+struct OwnerChip: View {
+    let name: String
+    var selected = true
+    var big = false
+    var body: some View {
+        Text(name)
+            .font(Theme.display(big ? 18 : 13))
+            .padding(.horizontal, big ? 16 : 9).padding(.vertical, big ? 9 : 4)
+            .foregroundStyle(selected ? Theme.yellowInk : Theme.ink)
+            .background(selected ? Theme.yellow : Theme.tile, in: Capsule())
+            .overlay(Capsule().strokeBorder(selected ? .clear : Theme.line, lineWidth: 2))
+    }
+}
+
+/// A theme filter chip: brick red when picked, outlined otherwise.
+struct ThemeChip: View {
+    let name: String
+    let count: Int?
+    let selected: Bool
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(name)
+            if let count { Text("\(count)").opacity(0.7) }
+        }
+        .font(Theme.display(15))
+        .padding(.horizontal, 13).padding(.vertical, 7)
+        .foregroundStyle(selected ? .white : Theme.ink)
+        .background(selected ? Theme.brick : Theme.tile, in: Capsule())
+        .overlay(Capsule().strokeBorder(selected ? .clear : Theme.line, lineWidth: 2))
+    }
+}
+
+/// An image from the shelf, kept on the device after the first load.
+struct ShelfImage: View {
+    let path: String?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit()
+            } else {
+                BrickMark(size: 40).opacity(0.25)
+            }
+        }
+        .task(id: path) {
+            guard let path else { return }
+            if let d = await Library.image(path) { image = UIImage(data: d) }
+        }
+    }
+}

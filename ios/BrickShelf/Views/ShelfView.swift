@@ -1,0 +1,283 @@
+import SwiftUI
+
+/// "Everyone" isn't an owner: it shows the whole shelf and keeps its own page bookmarks.
+let everyone = "Everyone"
+
+struct ShelfView: View {
+    @Environment(ShelfStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Who's building: filters the shelf to their sets and picks whose page bookmarks to use.
+    @AppStorage("builder") private var builder = everyone
+    @AppStorage("brand") private var brand = "all"
+    @AppStorage("theme") private var themeFilter = "all"
+    @State private var query = ""
+    @State private var showPIN = false
+    @State private var showAdd = false
+    @State private var showSettings = false
+    @State private var path: [String] = []
+    @State private var reading: ReaderTarget?
+
+    private var shown: [BrickSet] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return store.sets.filter { s in
+            (builder == everyone || s.owners.contains(builder))
+                && (brand == "all" || (brand == "mega") == s.isMega)
+                && (activeTheme == nil || s.themeName == activeTheme)
+                && (q.isEmpty || "\(s.title) \(s.number) \(s.theme ?? "")".lowercased().contains(q))
+        }
+    }
+
+    /// Themes among this builder's sets, biggest first, "Other" last.
+    private var themes: [(name: String, count: Int)] {
+        let mine = store.sets.filter { builder == everyone || $0.owners.contains(builder) }
+        return Dictionary(grouping: mine, by: \.themeName).map { ($0.key, $0.value.count) }
+            .sorted { a, b in
+                if (a.name == "Other") != (b.name == "Other") { return b.name == "Other" }
+                return a.count != b.count ? a.count > b.count : a.name < b.name
+            }
+    }
+
+    /// The picked theme, if this builder still has sets in it.
+    private var activeTheme: String? {
+        themeFilter != "all" && themes.contains(where: { $0.name == themeFilter }) ? themeFilter : nil
+    }
+
+    /// This builder's sets with a booklet started, most recent first.
+    private var keepBuilding: [(set: BrickSet, booklet: Booklet)] {
+        guard builder != everyone, query.isEmpty else { return [] }
+        return store.sets.filter { $0.owners.contains(builder) }
+            .compactMap { s -> (BrickSet, Booklet, Date)? in
+                guard let last = Bookmarks.last(builder, set: s.number),
+                      let b = s.booklets.first(where: { $0.pdf == last.pdf }) else { return nil }
+                let page = Bookmarks.page(builder, b.pdf), pages = Bookmarks.pages(b.pdf)
+                guard page > 0, pages == 0 || page < pages - 1 else { return nil }   // finished books drop off
+                return (s, b, last.when)
+            }
+            .sorted { $0.2 > $1.2 }.prefix(4).map { ($0.0, $0.1) }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    builders
+                    if themes.count > 1 { themeRow }
+                    if store.offline { offlineNote }
+                    if !keepBuilding.isEmpty { keepBuildingRow }
+                    grid
+                }
+                .padding(.horizontal, 20).padding(.bottom, 40)
+            }
+            .background(Theme.ground)
+            .refreshable { await store.load() }
+            .searchable(text: $query, prompt: "Find a set on the shelf")
+            .navigationTitle("BRICK Shelf")
+            .toolbar { toolbar }
+            .navigationDestination(for: String.self) { SetDetailView(number: $0) }
+            .overlay { emptyState }
+        }
+        .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
+        .sheet(isPresented: $showPIN) { PINSheet() }
+        .sheet(isPresented: $showAdd) { AddSetView(onAdded: { path = [$0] }) }
+        .sheet(isPresented: $showSettings) { SettingsView() }
+        .alert("Something went wrong", isPresented: Binding(get: { store.message != nil },
+                                                             set: { if !$0 { store.message = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: { Text(store.message ?? "") }
+        #if DEBUG
+        .task {
+            if let n = UserDefaults.standard.string(forKey: "screenshotSet") { path = [n] }
+            if UserDefaults.standard.bool(forKey: "screenshotAdd") { showAdd = true }
+        }
+        #endif
+    }
+
+    // MARK: pieces
+
+    private var builders: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Who's building?").font(Theme.display(15)).foregroundStyle(Theme.ink2)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    ForEach([everyone] + store.owners, id: \.self) { name in
+                        Button { withAnimation(.snappy) { builder = name } } label: {
+                            OwnerChip(name: name, selected: builder == name, big: true)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(builder == name ? .isSelected : [])
+                    }
+                    if store.hasMega {
+                        Divider().frame(height: 28).padding(.horizontal, 4)
+                        Picker("Brand", selection: $brand) {
+                            Text("All").tag("all"); Text("LEGO").tag("lego"); Text("MEGA").tag("mega")
+                        }
+                        .pickerStyle(.segmented).fixedSize()
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private var themeRow: some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    chip("All sets", count: nil, value: "all")
+                    ForEach(themes, id: \.name) { chip($0.name, count: $0.count, value: $0.name).id($0.name) }
+                }
+                .padding(.vertical, 2)
+            }
+            // A remembered theme may sit off to the right; bring it into view.
+            .onAppear { if let t = activeTheme { proxy.scrollTo(t, anchor: .center) } }
+        }
+        .padding(.top, -8)
+    }
+
+    private func chip(_ name: String, count: Int?, value: String) -> some View {
+        let on = value == "all" ? activeTheme == nil : activeTheme == value
+        return Button { withAnimation(.snappy) { themeFilter = value } } label: {
+            ThemeChip(name: name, count: count, selected: on)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private var offlineNote: some View {
+        Label("Can't reach the shelf, so this is the last copy saved on this device. Manuals you've opened before still work.",
+              systemImage: "wifi.slash")
+            .font(Theme.text(.callout)).foregroundStyle(Theme.ink2)
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.panel, in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var keepBuildingRow: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Keep building, \(builder)").font(Theme.display(22))
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(keepBuilding, id: \.booklet.pdf) { item in
+                        Button { reading = ReaderTarget(set: item.set, booklet: item.booklet) } label: {
+                            KeepBuildingCard(set: item.set, booklet: item.booklet, builder: builder)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Two across on a phone; as many as fit on an iPad. Cards stretch to fill the row.
+    private var grid: some View {
+        let compact = sizeClass == .compact
+        let columns = compact ? Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
+                              : [GridItem(.adaptive(minimum: 200), spacing: 16)]
+        return LazyVGrid(columns: columns, spacing: compact ? 12 : 16) {
+            ForEach(shown) { s in
+                NavigationLink(value: s.number) { SetCard(set: s, compact: compact) }.buttonStyle(.plain)
+            }
+        }
+    }
+
+    @ViewBuilder private var emptyState: some View {
+        if store.loaded && shown.isEmpty {
+            if store.sets.isEmpty && store.offline {
+                ContentUnavailableView("Can't reach the shelf", systemImage: "wifi.slash",
+                                       description: Text("Connect to the home Wi-Fi and pull down to try again."))
+            } else if !query.isEmpty {
+                ContentUnavailableView.search(text: query)
+            } else if builder != everyone {
+                ContentUnavailableView("No sets for \(builder) yet", systemImage: "shippingbox",
+                                       description: Text("A grown-up can tag sets for \(builder)."))
+            }
+        } else if !store.loaded {
+            ProgressView()
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) { BrickMark(size: 30) }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if store.isAdmin {
+                Button { showAdd = true } label: { Label("Add a set", systemImage: "plus") }
+                Menu {
+                    Button { showSettings = true } label: { Label("Manuals on this device", systemImage: "arrow.down.circle") }
+                    Button(role: .destructive) { store.lock() } label: { Label("Lock grown-ups mode", systemImage: "lock") }
+                } label: { Label("Grown-ups", systemImage: "lock.open.fill") }
+            } else {
+                Button { showPIN = true } label: { Label("Grown-ups", systemImage: "lock.fill") }
+            }
+        }
+    }
+}
+
+struct SetCard: View {
+    let set: BrickSet
+    var compact = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: compact ? 8 : 10) {
+            ShelfImage(path: set.image ?? set.booklets.first?.cover)
+                .frame(maxWidth: .infinity).frame(height: compact ? 110 : 150)
+                .padding(compact ? 8 : 12)
+                .background(Theme.tile, in: RoundedRectangle(cornerRadius: 10))
+            Text(set.title).font(Theme.display(compact ? 15 : 17)).foregroundStyle(Theme.ink)
+                .lineLimit(2, reservesSpace: true)
+            HStack(spacing: 6) {
+                Text(set.number).font(Theme.text(.subheadline).monospacedDigit()).foregroundStyle(Theme.ink2)
+                Spacer()
+                BrandBadge(mega: set.isMega, height: compact ? 18 : 22)
+                ThemeBadge(theme: set.themeName, height: compact ? 18 : 22)
+            }
+            HStack(spacing: 5) {
+                ForEach(set.owners, id: \.self) { OwnerChip(name: $0) }
+                Spacer(minLength: 0)
+                status
+            }
+            .frame(minHeight: 24)
+        }
+        .padding(compact ? 10 : 12)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder private var status: some View {
+        if set.isDownloading {
+            ProgressView().controlSize(.small)
+        } else if set.isFailed {
+            Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Theme.bad)
+                .accessibilityLabel("Manuals didn't download")
+        } else if !set.booklets.isEmpty && set.booklets.allSatisfy({ Library.has($0.pdf) }) {
+            Image(systemName: "arrow.down.circle.fill").foregroundStyle(Theme.ink2)
+                .accessibilityLabel("Saved on this device")
+        }
+    }
+}
+
+struct KeepBuildingCard: View {
+    let set: BrickSet
+    let booklet: Booklet
+    let builder: String
+
+    var body: some View {
+        let page = Bookmarks.page(builder, booklet.pdf), pages = Bookmarks.pages(booklet.pdf)
+        HStack(spacing: 12) {
+            ShelfImage(path: booklet.cover ?? set.image).frame(width: 64, height: 80)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(set.title).font(Theme.display(15)).lineLimit(2)
+                Text(set.booklets.count > 1 ? booklet.label : "Instructions")
+                    .font(Theme.text(.caption)).foregroundStyle(Theme.ink2)
+                if pages > 0 {
+                    ProgressView(value: Double(page + 1), total: Double(pages)).tint(Theme.brick)
+                    Text("Page \(page + 1) of \(pages)").font(Theme.text(.caption).monospacedDigit()).foregroundStyle(Theme.ink2)
+                }
+            }
+        }
+        .padding(12)
+        .frame(width: 280, alignment: .leading)
+        .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
+    }
+}
