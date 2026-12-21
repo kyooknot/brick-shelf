@@ -259,7 +259,7 @@ struct SetCard: View {
             Text(set.title).font(Theme.display(compact ? 15 : 17)).foregroundStyle(Theme.ink)
                 .lineLimit(2, reservesSpace: true)
             HStack(spacing: 6) {
-                Text(set.number).font(Theme.text(.subheadline).monospacedDigit()).foregroundStyle(Theme.ink2)
+                Text(set.displayNumber).font(Theme.text(.subheadline).monospacedDigit()).foregroundStyle(Theme.ink2)
                 Spacer()
                 BrandBadge(brand: set.brand, height: compact ? 18 : 22)
                 ThemeBadge(theme: set.themeName, height: compact ? 18 : 22)

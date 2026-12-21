@@ -29,6 +29,20 @@
     </fieldset>
     <button type="submit">Find</button>
   </form>
+  <button type="button" class="small" id="toggleupload">+ Add another brand (COBI, CaDA, Mould King, Nifeliz)</button>
+  <form id="uform" class="add" autocomplete="off" hidden>
+    <select id="ubrand" aria-label="Brand">
+      {% for b in upload_brands %}<option value="{{ b }}">{{ brand_labels[b] }}</option>{% endfor %}
+    </select>
+    <input id="ucode" placeholder="Set number / code on the box" required>
+    <input id="uname" placeholder="Name (e.g. ’84 Audi Sport Quattro)">
+    <fieldset class="who">
+      <legend class="sr">Whose set</legend>
+      {% for o in owners %}<label class="chip"><input type="checkbox" name="uowner" value="{{ o }}"><span>{{ o }}</span></label>{% endfor %}
+    </fieldset>
+    <label class="upl">Choose the manual PDF<input id="ufile" type="file" accept="application/pdf" required></label>
+    <button type="submit">Add + upload</button>
+  </form>
   <p id="msg" class="msg" role="status"></p>
   <ul id="results" class="results" hidden></ul>
   {% else %}
@@ -42,19 +56,19 @@
 <nav class="filter" aria-label="Show sets for">
   <button class="chip on" data-who="">Everyone <b>{{ sets|length }}</b></button>
   {% for o in owners %}<button class="chip" data-who="{{ o }}">{{ o }} <b></b></button>{% endfor %}
-  {% if sets|selectattr("brand", "equalto", "MEGA")|list %}
+  {% if brands|length > 1 %}
   <span class="sep" aria-hidden="true"></span>
-  <button class="chip brandchip" data-brand="LEGO">LEGO</button><button class="chip brandchip" data-brand="MEGA">MEGA</button>
+  {% for b in brands %}<button class="chip brandchip" data-brand="{{ b }}">{{ brand_labels[b] }}</button>{% endfor %}
   {% endif %}
 </nav>
 
 <main id="grid" class="grid">
 {% for s in sets %}
   <article class="set" data-owners="{{ (s.owners or [])|join(',') }}" data-brand="{{ s.brand }}" data-text="{{ (s.number ~ ' ' ~ (s.name or '') ~ ' ' ~ (s.theme or '') ~ ' ' ~ s.brand)|lower }}" data-num="{{ s.number }}">
-    <div class="box">{% if s.image %}<img src="{{ s.image }}" alt="" loading="lazy">{% else %}<span class="nobox">{{ s.number }}</span>{% endif %}</div>
+    <div class="box">{% if s.image %}<img src="{{ s.image }}" alt="" loading="lazy">{% else %}<span class="nobox">{{ s.code or s.number }}</span>{% endif %}</div>
     <div class="body">
-      <p class="meta"><span class="num">{{ s.number }}</span>{% if s.theme %} · {{ s.theme }}{% endif %}{% if s.year %} · {{ s.year }}{% endif %}</p>
-      <h2>{{ s.name or ("Set " ~ s.number) }}{% if admin %} <button class="rename" data-rename="{{ s.number }}" data-name="{{ s.name }}" aria-label="Rename">✎</button>{% endif %}</h2>
+      <p class="meta"><span class="num">{{ s.code or s.number }}</span>{% if s.theme %} · {{ s.theme }}{% endif %}{% if s.year %} · {{ s.year }}{% endif %}</p>
+      <h2>{{ s.name or ("Set " ~ (s.code or s.number)) }}{% if admin %} <button class="rename" data-rename="{{ s.number }}" data-name="{{ s.name }}" aria-label="Rename">✎</button>{% endif %}</h2>
       {% if s.pieces %}<p class="pieces">{{ "{:,}".format(s.pieces) }} pieces{% if s.age %} · ages {{ s.age }}{% endif %}</p>{% endif %}
       {% if s.status == "downloading" %}<p class="state busy">Downloading manuals…</p>
       {% elif s.status == "failed" %}<p class="state bad">{{ s.error }}</p>
@@ -64,7 +78,11 @@
       <ul class="books">
       {% for b in s.booklets if b.pdf and not b.info %}<li><a href="{{ b.pdf }}" target="_blank" rel="noopener">{{ b.label }}</a></li>{% endfor %}
       {% for b in s.booklets if b.pdf and b.info %}<li><a class="extra" href="{{ b.pdf }}" target="_blank" rel="noopener">{{ b.label }}</a></li>{% endfor %}
-      <li class="brandmark"><img src="/static/{{ 'mega.png' if s.brand == 'MEGA' else 'lego.svg' }}" alt="{{ s.brand }} set" title="{{ s.brand }} set" height="34"></li>
+      <li class="brandmark">
+        {% if s.brand == 'MEGA' %}<img src="/static/mega.png" alt="MEGA set" title="MEGA set" height="34">
+        {% elif s.brand in ('LEGO', None) %}<img src="/static/lego.svg" alt="LEGO set" title="LEGO set" height="34">
+        {% else %}<span class="wordmark" title="{{ brand_labels[s.brand] }} set">{{ brand_labels[s.brand] }}</span>{% endif %}
+      </li>
       </ul>
       <div class="owners">
         {% if admin %}
@@ -103,6 +121,22 @@ $('#pinform').addEventListener('submit', async e => {
   catch (err) { msg(err.message); $('#pin').value = ''; }
 });
 $('#lock')?.addEventListener('click', async () => { await api('POST', '/api/admin/lock'); location.reload(); });
+$('#toggleupload')?.addEventListener('click', () => {
+  const f = $('#uform'); f.hidden = !f.hidden; if (!f.hidden) $('#ucode').focus();
+});
+$('#uform')?.addEventListener('submit', async e => {
+  e.preventDefault();
+  if (!$('#ufile').files[0]) return msg('Choose the manual PDF first.');
+  const fd = new FormData();
+  fd.append('brand', $('#ubrand').value);
+  fd.append('number', $('#ucode').value.trim());
+  fd.append('name', $('#uname').value.trim());
+  fd.append('owners', $$('input[name=uowner]:checked').map(x => x.value).join(','));
+  fd.append('file', $('#ufile').files[0]);
+  msg('Uploading…');
+  try { await api('POST', '/api/sets/upload', fd); location.reload(); }
+  catch (err) { msg(err.message); }
+});
 $('#add')?.addEventListener('submit', async e => {
   e.preventDefault();
   const q = $('#q').value.trim(), list = $('#results');

@@ -31,7 +31,7 @@ struct SetDetailView: View {
                     .frame(maxWidth: .infinity)
                 }
                 .background(Theme.ground)
-                .navigationTitle(s.number)
+                .navigationTitle(s.displayNumber)
                 .navigationBarTitleDisplayMode(.inline)
                 .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
                 .alert("Name this set", isPresented: $renaming) {
@@ -77,7 +77,7 @@ struct SetDetailView: View {
             HStack(spacing: 10) {
                 BrandBadge(brand: s.brand, height: 28)
                 ThemeBadge(theme: s.themeName, height: 28)
-                Text(s.number).font(Theme.text(.title3).monospacedDigit()).foregroundStyle(Theme.ink2)
+                Text(s.displayNumber).font(Theme.text(.title3).monospacedDigit()).foregroundStyle(Theme.ink2)
             }
             Text(s.title).font(Theme.display(30)).foregroundStyle(Theme.ink)
             if !s.facts.isEmpty { Text(s.facts).foregroundStyle(Theme.ink2) }

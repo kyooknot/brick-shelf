@@ -125,18 +125,7 @@ struct BrandBadge: View {
             switch brand {
             case "MEGA":
                 Image("MegaLogo").resizable().scaledToFit()
-            case "BRICK_SHOP":
-                // The Brick Shop line has no logo asset; a small black-and-orange
-                // wordmark, matching Mattel's packaging, keeps it clearly not-MEGA.
-                Text("BRICK SHOP")
-                    .font(.system(size: height * 0.42, weight: .heavy)).tracking(0.3)
-                    .lineLimit(1).minimumScaleFactor(0.5)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, height * 0.32)
-                    .frame(maxHeight: .infinity)
-                    .background(Color(hex: 0x17181c), in: Capsule())
-                    .overlay(Capsule().strokeBorder(Color(hex: 0xf26a21), lineWidth: max(1, height * 0.05)))
-            default:
+            case nil, "LEGO":
                 ZStack {
                     RoundedRectangle(cornerRadius: height * 0.1).fill(Color(hex: 0xe3000b))
                     RoundedRectangle(cornerRadius: height * 0.07)
@@ -145,10 +134,34 @@ struct BrandBadge: View {
                         .rotationEffect(.degrees(-8))
                 }
                 .aspectRatio(1, contentMode: .fit)
+            default:
+                // No logo assets for the other brands; a colored wordmark keeps each
+                // one recognisable and clearly distinct from LEGO/MEGA.
+                let a = Self.accent(brand)
+                Text(Brand.label(brand).uppercased())
+                    .font(.system(size: height * 0.42, weight: .heavy)).tracking(0.3)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, height * 0.32)
+                    .frame(maxHeight: .infinity)
+                    .background(a.bg, in: Capsule())
+                    .overlay(Capsule().strokeBorder(a.ring, lineWidth: max(1, height * 0.05)))
             }
         }
         .frame(height: height)
-        .accessibilityLabel(brand == "MEGA" ? "MEGA" : brand == "BRICK_SHOP" ? "Brick Shop" : "LEGO")
+        .accessibilityLabel(Brand.label(brand))
+    }
+
+    /// Fill + ring colour per brand, roughly matching each maker's packaging.
+    private static func accent(_ brand: String?) -> (bg: Color, ring: Color) {
+        switch brand {
+        case "BRICK_SHOP": return (Color(hex: 0x17181c), Color(hex: 0xf26a21))  // black / orange
+        case "COBI":       return (Color(hex: 0x0b2b53), Color(hex: 0x9fb2c9))  // navy
+        case "CADA":       return (Color(hex: 0x1a1a1a), Color(hex: 0xd11f26))  // black / red
+        case "MOULD_KING": return (Color(hex: 0x14110c), Color(hex: 0xd8a63a))  // black / gold
+        case "NIFELIZ":    return (Color(hex: 0x1a1414), Color(hex: 0xd11f26))  // black / red
+        default:           return (Color(hex: 0x17181c), Color(hex: 0x888888))
+        }
     }
 }
 

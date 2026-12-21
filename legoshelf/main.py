@@ -36,6 +36,27 @@ DATA = Path(os.environ.get("LEGOSHELF_DATA", "/srv/lego"))
 
 shelf = Shelf(DATA)
 catalog = M.Catalog(DATA / "mega-catalog.json")
+
+# LEGO (lego.com) and MEGA/Brick Shop (Mattel's blogs) fetch their own manuals.
+# These brands have no reliable official online source, so a set is added by
+# uploading its PDF with the brand chosen explicitly — their codes (numeric for
+# COBI/Mould King) can't be told apart from a LEGO set number otherwise.
+UPLOAD_BRANDS = {"COBI", "CADA", "MOULD_KING", "NIFELIZ"}
+BRAND_LABELS = {"LEGO": "LEGO", "MEGA": "MEGA", "BRICK_SHOP": "Brick Shop",
+                "COBI": "COBI", "CADA": "CaDA", "MOULD_KING": "Mould King", "NIFELIZ": "Nifeliz"}
+# Every set is keyed <PREFIX>-<code> (e.g. LG-40108, CO-26610) so a numeric code
+# from one brand can't collide with another's. The bare code is kept in s["code"]
+# for fetching and display; the prefixed key is s["number"] and the folder name.
+BRAND_PREFIX = {"LEGO": "LG", "MEGA": "MG", "BRICK_SHOP": "BS",
+                "COBI": "CO", "CADA": "CA", "MOULD_KING": "MK", "NIFELIZ": "NF"}
+
+
+def clean_code(code: str) -> str:
+    return re.sub(r"[^0-9A-Za-z]", "", code).upper()
+
+
+def set_key(brand: str, code: str) -> str:
+    return f"{BRAND_PREFIX[brand]}-{clean_code(code)}"
 app = FastAPI(title="BRICK Shelf")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 app.mount("/files", StaticFiles(directory=shelf.sets), name="files")
@@ -48,6 +69,7 @@ def public(s: dict) -> dict:
     n = s["number"]
     out = {k: v for k, v in s.items() if k not in ("booklets",)}
     out["brand"] = s.get("brand", "LEGO")
+    out["code"] = s.get("code") or n          # bare code for display; falls back to the key
     out["image"] = f"/files/{n}/{s['image']}" if s.get("image") else None
     out["booklets"] = [
         {
@@ -82,7 +104,7 @@ async def _download(c, url: str, dest: Path) -> int:
 
 
 async def _fetch_lego(c, s: dict, folder: Path) -> None:
-    num = s["number"]
+    num = s.get("code") or s["number"]   # the bare LEGO number lego.com knows
     info = await S.lego_set(c, num)
     if info is None:
         raise S.LookupFailed(
@@ -121,7 +143,7 @@ def _cover_from_pdf(pdf: Path, dest: Path) -> bool:
 
 
 async def _fetch_mega(c, s: dict, folder: Path) -> None:
-    code = s["number"]
+    code = s.get("code") or s["number"]   # the bare Mattel product code
     if catalog.stale():
         try:
             await catalog.refresh(c)
@@ -201,11 +223,17 @@ def _owners(xs: list[str]) -> list[str]:
     return [o for o in OWNERS if o in xs]
 
 
+BRAND_ORDER = ["LEGO", "MEGA", "BRICK_SHOP", "COBI", "CADA", "MOULD_KING", "NIFELIZ"]
+
+
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     sets = [public(s) for s in shelf.all()]
+    present = [b for b in BRAND_ORDER if any((s.get("brand") or "LEGO") == b for s in sets)]
     return templates.TemplateResponse(request, "index.html",
-                                      {"sets": sets, "owners": OWNERS, "admin": A.is_admin(request)})
+                                      {"sets": sets, "owners": OWNERS, "admin": A.is_admin(request),
+                                       "brands": present, "brand_labels": BRAND_LABELS,
+                                       "upload_brands": [b for b in BRAND_ORDER if b in UPLOAD_BRANDS]})
 
 
 class Pin(BaseModel):
@@ -268,7 +296,7 @@ async def search(q: str):
         raise HTTPException(502, f"Search isn't working right now: {e}")
     rows = mega + [{**r, "brand": "LEGO"} for r in rows]
     have = {s["number"] for s in shelf.all()}
-    return {"results": [{**r, "on_shelf": r["number"] in have} for r in rows]}
+    return {"results": [{**r, "on_shelf": set_key(r.get("brand", "LEGO"), r["number"]) in have} for r in rows]}
 
 
 @app.post("/api/sets", dependencies=[Depends(A.require_admin)])
@@ -280,20 +308,22 @@ async def add_set(body: AddSet):
     brand = (catalog.get(q) or {}).get("brand", "MEGA") if M.is_code(q) else "LEGO"
     try:
         if brand != "LEGO":
-            num = q.upper()
+            code = clean_code(q)
         else:
             async with S.client() as c:
-                num = await S.barcode_to_set(c, q) if S.is_barcode(q) else S.normalise_set_number(q)
+                code = await S.barcode_to_set(c, q) if S.is_barcode(q) else S.normalise_set_number(q)
     except S.LookupFailed as e:
         raise HTTPException(422, str(e))
+    num = set_key(brand, code)
     s = shelf.get(num)
     if s and s.get("status") in ("ready", "downloading"):
         if body.owners:
             s["owners"] = _owners(sorted(set(s.get("owners", [])) | set(body.owners)))
             shelf.put(s)
         return {"already": True, "set": public(s)}
-    s = s or {"number": num, "name": body.name.strip(), "added": int(time.time()), "owners": _owners(body.owners),
-              "brand": brand, "source": "lego.com" if brand == "LEGO" else "mattel.com", "booklets": []}
+    s = s or {"number": num, "code": code, "name": body.name.strip(), "added": int(time.time()),
+              "owners": _owners(body.owners), "brand": brand,
+              "source": "lego.com" if brand == "LEGO" else "mattel.com", "booklets": []}
     s.update({"status": "downloading", "error": None})
     shelf.put(s)
     start_fetch(num)
@@ -338,19 +368,55 @@ async def remove(num: str):
     return {"removed": num}
 
 
+@app.post("/api/sets/upload", dependencies=[Depends(A.require_admin)])
+async def upload_branded(file: UploadFile, brand: str = Form(...), number: str = Form(...),
+                         name: str = Form(""), owners: str = Form("")):
+    """Add a set from a brand with no online manuals (COBI, CaDA, Mould King,
+    Nifeliz): pick the brand, type its code, attach the PDF. Keyed as BRAND-code
+    so a numeric code can't collide with a LEGO set number. Appends if it exists."""
+    brand = brand.strip().upper()
+    if brand not in UPLOAD_BRANDS:
+        raise HTTPException(422, "Choose a brand whose manual you're uploading.")
+    code = clean_code(number)
+    if not code:
+        raise HTTPException(422, "Enter the set's number or code from the box.")
+    head = await file.read(5)
+    if head != b"%PDF-":
+        raise HTTPException(422, "That file isn't a PDF.")
+    key = set_key(brand, code)
+    s = shelf.get(key) or {"number": key, "code": code, "name": name.strip() or f"{BRAND_LABELS[brand]} {code}",
+                           "added": int(time.time()), "owners": _owners(owners.split(",")),
+                           "source": "upload", "booklets": [], "brand": brand}
+    if name.strip():
+        s["name"] = name.strip()
+    folder = shelf.folder(key)
+    folder.mkdir(exist_ok=True)
+    n = len([b for b in s["booklets"] if not b.get("info")]) + 1
+    dest = folder / f"{key}-upload{n}.pdf"
+    with open(dest, "wb") as f:
+        f.write(head)
+        while chunk := await file.read(1 << 16):
+            f.write(chunk)
+    s["booklets"].append({"file": dest.name, "label": f"Book {n}" if n > 1 else "Instructions",
+                          "size": dest.stat().st_size, "info": False})
+    s.update({"status": "ready", "error": None})
+    return public(shelf.put(s))
+
+
 @app.post("/api/sets/{num}/upload", dependencies=[Depends(A.require_admin)])
 async def upload(num: str, file: UploadFile, name: str = Form(""), owners: str = Form("")):
-    """The fallback for sets LEGO doesn't host: attach your own PDF."""
+    """Attach a PDF to a set already on the shelf (e.g. one LEGO doesn't host)."""
+    num = num.strip()
     try:
-        num = num.upper() if M.is_code(num) else S.normalise_set_number(num)
-    except S.LookupFailed as e:
-        raise HTTPException(422, str(e))
+        shelf.folder(num)   # validates the id's charset
+    except ValueError:
+        raise HTTPException(422, "That isn't a valid set id.")
+    s = shelf.get(num)
+    if s is None:
+        raise HTTPException(404, f"Set {num} isn't on the shelf.")
     head = await file.read(5)
     if head != b"%PDF-":
         raise HTTPException(422, "That file isn't a PDF")
-    s = shelf.get(num) or {"number": num, "name": name.strip() or f"Set {num}", "added": int(time.time()),
-                           "owners": _owners(owners.split(",")), "source": "upload", "booklets": [],
-                           "brand": ((catalog.get(num) or {}).get("brand", "MEGA") if M.is_code(num) else "LEGO")}
     if name.strip():
         s["name"] = name.strip()
     folder = shelf.folder(num)

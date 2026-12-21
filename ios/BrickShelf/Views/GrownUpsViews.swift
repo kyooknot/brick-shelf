@@ -1,5 +1,6 @@
 import SwiftUI
 import VisionKit
+import UniformTypeIdentifiers
 
 /// The same PIN as the website's Grown-ups button. The token it buys lasts a year.
 struct PINSheet: View {
@@ -68,29 +69,63 @@ struct AddSetView: View {
     @State private var busy = false
     @State private var note: String?
     @State private var scanning = false
-    @State private var naming: String?   // a MEGA code that needs a name
+    @State private var naming: String?   // a Mattel code that needs a name
     @State private var megaName = ""
+    // Upload-only brands (COBI, CaDA, Mould King, Nifeliz): add by attaching a PDF.
+    @State private var addBrand = "auto"
+    @State private var uploadCode = ""
+    @State private var uploadName = ""
+    @State private var pdfData: Data?
+    @State private var pdfName = ""
+    @State private var showPicker = false
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    HStack {
-                        TextField("Set number, MEGA/Brick Shop code, barcode or name", text: $query)
-                            .textInputAutocapitalization(.never).autocorrectionDisabled()
-                            .submitLabel(.search).onSubmit(go)
-                        if DataScannerViewController.isSupported {
-                            Button { scanning = true } label: { Image(systemName: "barcode.viewfinder").font(Theme.text(.title2)) }
-                                .accessibilityLabel("Scan the box")
-                        }
+                    Picker("Brand", selection: $addBrand) {
+                        Text("LEGO · MEGA · Brick Shop").tag("auto")
+                        ForEach(Brand.uploadBrands, id: \.self) { Text(Brand.label($0)).tag($0) }
                     }
-                    Button(action: go) {
-                        HStack { Text(buttonTitle); Spacer(); if busy { ProgressView() } }
-                    }
-                    .disabled(query.trimmingCharacters(in: .whitespaces).count < 2 || busy)
                 } footer: {
-                    Text("Scan the barcode on the box, or point the camera at the set number and tap it.")
+                    Text(addBrand == "auto"
+                         ? "Scan the box, or type a set number, a MEGA/Brick Shop code, or a name."
+                         : "\(Brand.label(addBrand)) has no online manuals — type the code from the box and attach its PDF (from the box's QR code or the maker's site).")
                 }
+
+                if addBrand == "auto" {
+                    Section {
+                        HStack {
+                            TextField("Set number, MEGA/Brick Shop code, barcode or name", text: $query)
+                                .textInputAutocapitalization(.never).autocorrectionDisabled()
+                                .submitLabel(.search).onSubmit(go)
+                            if DataScannerViewController.isSupported {
+                                Button { scanning = true } label: { Image(systemName: "barcode.viewfinder").font(Theme.text(.title2)) }
+                                    .accessibilityLabel("Scan the box")
+                            }
+                        }
+                        Button(action: go) {
+                            HStack { Text(buttonTitle); Spacer(); if busy { ProgressView() } }
+                        }
+                        .disabled(query.trimmingCharacters(in: .whitespaces).count < 2 || busy)
+                    }
+                } else {
+                    Section {
+                        TextField("Set number / code on the box", text: $uploadCode)
+                            .textInputAutocapitalization(.characters).autocorrectionDisabled()
+                        TextField("Name (e.g. ’84 Audi Sport Quattro)", text: $uploadName)
+                        Button { showPicker = true } label: {
+                            Label(pdfData == nil ? "Choose the manual PDF"
+                                                 : "PDF ready\(pdfName.isEmpty ? "" : " — \(pdfName)")",
+                                  systemImage: pdfData == nil ? "doc.badge.plus" : "checkmark.circle.fill")
+                        }
+                        Button(action: uploadBranded) {
+                            HStack { Text("Add \(Brand.label(addBrand)) set"); Spacer(); if busy { ProgressView() } }
+                        }
+                        .disabled(uploadCode.trimmingCharacters(in: .whitespaces).isEmpty || pdfData == nil || busy)
+                    }
+                }
+
                 Section("Whose is it?") {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 10) {
@@ -107,10 +142,21 @@ struct AddSetView: View {
                     }
                 }
                 if let note { Section { Text(note).foregroundStyle(Theme.ink2) } }
-                if !hits.isEmpty {
+                if addBrand == "auto", !hits.isEmpty {
                     Section("Results") {
                         ForEach(hits) { h in hitRow(h) }
                     }
+                }
+            }
+            .fileImporter(isPresented: $showPicker, allowedContentTypes: [.pdf]) { result in
+                switch result {
+                case .success(let f):
+                    let ok = f.startAccessingSecurityScopedResource()
+                    defer { if ok { f.stopAccessingSecurityScopedResource() } }
+                    do { pdfData = try Data(contentsOf: f); pdfName = f.lastPathComponent; note = nil }
+                    catch { note = "Couldn't read that PDF." }
+                case .failure(let e):
+                    note = e.localizedDescription
                 }
             }
             .navigationTitle("Add a set")
@@ -175,6 +221,23 @@ struct AddSetView: View {
                 await store.load()
                 dismiss()
                 onAdded(r.set.number)
+            } catch {
+                note = error.localizedDescription
+            }
+        }
+    }
+
+    private func uploadBranded() {
+        guard let pdfData, !busy else { return }
+        busy = true; note = nil
+        Task {
+            defer { busy = false }
+            do {
+                let set = try await API.uploadSet(brand: addBrand, number: uploadCode, name: uploadName,
+                                                  owners: owners, pdf: pdfData)
+                await store.load()
+                dismiss()
+                onAdded(set.number)
             } catch {
                 note = error.localizedDescription
             }

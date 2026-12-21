@@ -15,16 +15,11 @@ final class ShelfStore {
     private var polling = false
 
     func set(_ number: String) -> BrickSet? { sets.first { $0.number == number } }
-    var hasLego: Bool { sets.contains { ($0.brand ?? "LEGO") == "LEGO" } }
     var hasMega: Bool { sets.contains(where: \.isMega) }
-    var hasBrickShop: Bool { sets.contains(where: \.isBrickShop) }
-    /// The brands present on the shelf, in display order, as (label, filter-tag).
+    /// The brands actually present on the shelf, in display order, as (label, filter-tag).
     var brandChoices: [(label: String, tag: String)] {
-        var out: [(String, String)] = []
-        if hasLego { out.append(("LEGO", "lego")) }
-        if hasMega { out.append(("MEGA", "mega")) }
-        if hasBrickShop { out.append(("Brick Shop", "brickshop")) }
-        return out
+        let present = Set(sets.map { $0.brand ?? "LEGO" })
+        return Brand.order.filter(present.contains).map { (Brand.label($0), Brand.tag($0)) }
     }
 
     func load() async {

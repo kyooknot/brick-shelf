@@ -37,6 +37,35 @@ enum API {
         try await send("POST", "/api/sets", json: AddBody(query: query, owners: owners, name: name))
     }
 
+    /// Add a set from an upload-only brand (COBI, CaDA, Mould King, Nifeliz) by
+    /// attaching its manual PDF. The server keys it BRAND-code and returns the set.
+    @discardableResult
+    static func uploadSet(brand: String, number: String, name: String, owners: [String], pdf: Data) async throws -> BrickSet {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        func part(_ name: String, _ value: String) {
+            body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\"\r\n\r\n\(value)\r\n".data(using: .utf8)!)
+        }
+        part("brand", brand); part("number", number); part("name", name); part("owners", owners.joined(separator: ","))
+        body.append("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"manual.pdf\"\r\nContent-Type: application/pdf\r\n\r\n".data(using: .utf8)!)
+        body.append(pdf)
+        body.append("\r\n--\(boundary)--\r\n".data(using: .utf8)!)
+
+        var req = URLRequest(url: url("/api/sets/upload"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 120   // a big manual over LAN can take longer than the default 15s
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let token = Keychain.token { req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization") }
+        let (data, resp) = try await session.upload(for: req, from: body)
+        let status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        guard 200..<300 ~= status else {
+            let msg = (try? JSONDecoder().decode(Detail.self, from: data))?.detail
+            throw Failure(message: msg ?? "The shelf answered \(status).", status: status)
+        }
+        return try JSONDecoder().decode(BrickSet.self, from: data)
+    }
+
     static func retry(_ number: String) async throws {
         let _: Ignored = try await send("POST", "/api/sets/\(number)/retry")
     }
