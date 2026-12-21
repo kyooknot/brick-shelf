@@ -72,7 +72,8 @@ struct AddSetView: View {
     @State private var naming: String?   // a Mattel code that needs a name
     @State private var megaName = ""
     // Upload-only brands (COBI, CaDA, Mould King, Nifeliz): add by attaching a PDF.
-    @State private var addBrand = "auto"
+    @State private var addBrand = "LEGO"
+    private var isUploadBrand: Bool { Brand.uploadBrands.contains(addBrand) }
     @State private var uploadCode = ""
     @State private var uploadName = ""
     @State private var pdfData: Data?
@@ -84,16 +85,15 @@ struct AddSetView: View {
             Form {
                 Section {
                     Picker("Brand", selection: $addBrand) {
-                        Text("LEGO · MEGA · Brick Shop").tag("auto")
-                        ForEach(Brand.uploadBrands, id: \.self) { Text(Brand.label($0)).tag($0) }
+                        ForEach(Brand.order, id: \.self) { Text(Brand.label($0)).tag($0) }
                     }
                 } footer: {
-                    Text(addBrand == "auto"
-                         ? "Scan the box, or type a set number, a MEGA/Brick Shop code, or a name."
-                         : "\(Brand.label(addBrand)) has no online manuals — type the code from the box and attach its PDF (from the box's QR code or the maker's site).")
+                    Text(isUploadBrand
+                         ? "\(Brand.label(addBrand)) has no online manuals — type the code from the box and attach its PDF (from the box's QR code or the maker's site)."
+                         : "Scan the box, or type the set number, product code, or a name.")
                 }
 
-                if addBrand == "auto" {
+                if !isUploadBrand {
                     Section {
                         HStack {
                             TextField("Set number, MEGA/Brick Shop code, barcode or name", text: $query)
@@ -142,7 +142,7 @@ struct AddSetView: View {
                     }
                 }
                 if let note { Section { Text(note).foregroundStyle(Theme.ink2) } }
-                if addBrand == "auto", !hits.isEmpty {
+                if !isUploadBrand, !hits.isEmpty {
                     Section("Results") {
                         ForEach(hits) { h in hitRow(h) }
                     }
