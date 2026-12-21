@@ -76,7 +76,7 @@ struct AddSetView: View {
             Form {
                 Section {
                     HStack {
-                        TextField("Set number, MEGA code, barcode or name", text: $query)
+                        TextField("Set number, MEGA/Brick Shop code, barcode or name", text: $query)
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .submitLabel(.search).onSubmit(go)
                         if DataScannerViewController.isSupported {
@@ -92,15 +92,18 @@ struct AddSetView: View {
                     Text("Scan the barcode on the box, or point the camera at the set number and tap it.")
                 }
                 Section("Whose is it?") {
-                    HStack(spacing: 10) {
-                        ForEach(store.owners, id: \.self) { o in
-                            let on = owners.contains(o)
-                            Button { owners = on ? owners.filter { $0 != o } : owners + [o] } label: {
-                                OwnerChip(name: o, selected: on, big: true)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(store.owners, id: \.self) { o in
+                                let on = owners.contains(o)
+                                Button { owners = on ? owners.filter { $0 != o } : owners + [o] } label: {
+                                    OwnerChip(name: o, selected: on, big: true)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(on ? .isSelected : [])
                             }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(on ? .isSelected : [])
                         }
+                        .padding(.vertical, 2)
                     }
                 }
                 if let note { Section { Text(note).foregroundStyle(Theme.ink2) } }
@@ -124,7 +127,7 @@ struct AddSetView: View {
                 TextField("e.g. Jumbo Pikachu", text: $megaName)
                 Button("Add") { if let code = naming { add(code, name: megaName) } }
                 Button("Cancel", role: .cancel) {}
-            } message: { Text("Older MEGA sets come without a name. You can also leave it blank and name it later.") }
+            } message: { Text("Some Mattel sets come without a name. You can also leave it blank and name it later.") }
         }
     }
 
@@ -132,7 +135,7 @@ struct AddSetView: View {
         switch QueryKind(query) {
         case .setNumber: return "Add set \(query.trimmingCharacters(in: .whitespaces))"
         case .barcode: return "Look up this barcode"
-        case .megaCode: return "Add MEGA \(query.trimmingCharacters(in: .whitespaces).uppercased())"
+        case .megaCode: return "Add set \(query.trimmingCharacters(in: .whitespaces).uppercased())"
         case .name: return "Search by name"
         }
     }
@@ -193,7 +196,7 @@ struct AddSetView: View {
             if h.onShelf {
                 Text("On the shelf").font(Theme.text(.caption)).foregroundStyle(Theme.ink2)
             } else {
-                Button("Add") { add(h.number, name: h.brand == "MEGA" ? h.name : "") }
+                Button("Add") { add(h.number, name: h.brand == "LEGO" ? "" : h.name) }
                     .buttonStyle(.borderedProminent).disabled(busy)
             }
         }
@@ -297,78 +300,5 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
-    }
-}
-
-/// Grown-ups: who builds. Each name is a chip on the shelf and a tag on sets.
-struct BuildersView: View {
-    @Environment(ShelfStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var newName = ""
-    @State private var renaming: String?
-    @State private var renameTo = ""
-    @State private var removing: String?
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section {
-                    ForEach(store.owners, id: \.self) { name in
-                        HStack {
-                            OwnerChip(name: name)
-                            Spacer()
-                            Button("Rename") { renameTo = name; renaming = name }
-                                .buttonStyle(.borderless)
-                        }
-                        .swipeActions {
-                            Button("Remove", role: .destructive) { removing = name }
-                        }
-                    }
-                } footer: {
-                    Text("Renaming keeps each builder's sets and bookmarks. Removing someone leaves their sets on the shelf, just untagged. Swipe a name to remove it.")
-                }
-                Section("Add a builder") {
-                    HStack {
-                        TextField("Name", text: $newName)
-                            .textInputAutocapitalization(.words)
-                            .submitLabel(.done)
-                            .onSubmit(add)
-                        Button("Add", action: add)
-                            .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                }
-                if let m = store.message {
-                    Section { Text(m).foregroundStyle(Theme.ink2) }
-                }
-            }
-            .navigationTitle("Builders")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
-            .onAppear { store.message = nil }
-            .onDisappear { store.message = nil }
-            .alert("Rename \(renaming ?? "")", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
-                TextField("Name", text: $renameTo)
-                Button("Rename") {
-                    if let old = renaming { Task { await store.renameBuilder(old, to: renameTo) } }
-                }
-                Button("Cancel", role: .cancel) {}
-            }
-            .confirmationDialog("Remove \(removing ?? "")?", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
-                                titleVisibility: .visible) {
-                Button("Remove", role: .destructive) {
-                    if let name = removing { Task { await store.removeBuilder(name) } }
-                }
-            } message: {
-                Text("Their sets stay on the shelf, just untagged.")
-            }
-        }
-    }
-
-    private func add() {
-        let name = newName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        newName = ""
-        store.message = nil
-        Task { await store.addBuilder(name) }
     }
 }

@@ -6,7 +6,7 @@ import Observation
 @MainActor @Observable
 final class ShelfStore {
     private(set) var sets: [BrickSet] = []
-    private(set) var owners: [String] = []   // filled from the server (GET /api/sets -> owners)
+    private(set) var owners: [String] = ["Abby", "Teddy", "Pop", "Momma"]
     private(set) var offline = false
     private(set) var loaded = false
     private(set) var isAdmin = Keychain.token != nil
@@ -15,7 +15,17 @@ final class ShelfStore {
     private var polling = false
 
     func set(_ number: String) -> BrickSet? { sets.first { $0.number == number } }
+    var hasLego: Bool { sets.contains { ($0.brand ?? "LEGO") == "LEGO" } }
     var hasMega: Bool { sets.contains(where: \.isMega) }
+    var hasBrickShop: Bool { sets.contains(where: \.isBrickShop) }
+    /// The brands present on the shelf, in display order, as (label, filter-tag).
+    var brandChoices: [(label: String, tag: String)] {
+        var out: [(String, String)] = []
+        if hasLego { out.append(("LEGO", "lego")) }
+        if hasMega { out.append(("MEGA", "mega")) }
+        if hasBrickShop { out.append(("Brick Shop", "brickshop")) }
+        return out
+    }
 
     func load() async {
         do {
@@ -40,7 +50,7 @@ final class ShelfStore {
     private func apply(_ s: Shelf) {
         // Newest first, like the website.
         sets = s.sets.sorted { ($0.added ?? 0) > ($1.added ?? 0) }
-        owners = s.owners
+        if !s.owners.isEmpty { owners = s.owners }
     }
 
     /// Box art and booklet covers are small; keep them all so the shelf looks right offline.
@@ -100,32 +110,6 @@ final class ShelfStore {
             message = error.localizedDescription
         }
         await load()
-    }
-
-    // MARK: builders
-
-    func addBuilder(_ name: String) async {
-        await perform { try await API.addBuilder(name) }
-    }
-
-    /// Renames on the server (which re-tags the sets), then carries this device's
-    /// bookmarks and the selected chip over to the new name.
-    func renameBuilder(_ old: String, to new: String) async {
-        let name = new.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard !name.isEmpty, name != old else { return }
-        await perform {
-            try await API.renameBuilder(old, to: name)
-            Bookmarks.rename(old, to: name)
-            if UserDefaults.standard.string(forKey: "builder") == old { UserDefaults.standard.set(name, forKey: "builder") }
-        }
-    }
-
-    /// Removes the builder; their sets stay on the shelf, untagged.
-    func removeBuilder(_ name: String) async {
-        await perform {
-            try await API.removeBuilder(name)
-            if UserDefaults.standard.string(forKey: "builder") == name { UserDefaults.standard.set(everyone, forKey: "builder") }
-        }
     }
 
     // MARK: offline manuals

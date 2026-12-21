@@ -118,13 +118,25 @@ struct ThemeBadge: View {
 }
 
 struct BrandBadge: View {
-    let mega: Bool
+    let brand: String?
     var height: CGFloat = 22
     var body: some View {
         Group {
-            if mega {
+            switch brand {
+            case "MEGA":
                 Image("MegaLogo").resizable().scaledToFit()
-            } else {
+            case "BRICK_SHOP":
+                // The Brick Shop line has no logo asset; a small black-and-orange
+                // wordmark, matching Mattel's packaging, keeps it clearly not-MEGA.
+                Text("BRICK SHOP")
+                    .font(.system(size: height * 0.42, weight: .heavy)).tracking(0.3)
+                    .lineLimit(1).minimumScaleFactor(0.5)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, height * 0.32)
+                    .frame(maxHeight: .infinity)
+                    .background(Color(hex: 0x17181c), in: Capsule())
+                    .overlay(Capsule().strokeBorder(Color(hex: 0xf26a21), lineWidth: max(1, height * 0.05)))
+            default:
                 ZStack {
                     RoundedRectangle(cornerRadius: height * 0.1).fill(Color(hex: 0xe3000b))
                     RoundedRectangle(cornerRadius: height * 0.07)
@@ -136,7 +148,7 @@ struct BrandBadge: View {
             }
         }
         .frame(height: height)
-        .accessibilityLabel(mega ? "MEGA" : "LEGO")
+        .accessibilityLabel(brand == "MEGA" ? "MEGA" : brand == "BRICK_SHOP" ? "Brick Shop" : "LEGO")
     }
 }
 
@@ -147,6 +159,8 @@ struct OwnerChip: View {
     var big = false
     var body: some View {
         Text(name)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)   // never wrap a name ("Abb y")
             .font(Theme.display(big ? 18 : 13))
             .padding(.horizontal, big ? 16 : 9).padding(.vertical, big ? 9 : 4)
             .foregroundStyle(selected ? Theme.yellowInk : Theme.ink)

@@ -14,15 +14,17 @@ struct ShelfView: View {
     @State private var showPIN = false
     @State private var showAdd = false
     @State private var showSettings = false
-    @State private var showBuilders = false
-    @State private var path: [String] = []
+    /// Unfolded (regular width): the chosen set fills the detail pane. Phone-width
+    /// (and the folded Duo): tapping a set pushes it.
+    @State private var selected: String?
+    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var reading: ReaderTarget?
 
     private var shown: [BrickSet] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return store.sets.filter { s in
             (builder == everyone || s.owners.contains(builder))
-                && (brand == "all" || (brand == "mega") == s.isMega)
+                && (brand == "all" || s.brandTag == brand)
                 && (activeTheme == nil || s.themeName == activeTheme)
                 && (q.isEmpty || "\(s.title) \(s.number) \(s.theme ?? "")".lowercased().contains(q))
         }
@@ -58,40 +60,67 @@ struct ShelfView: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 22) {
-                    builders
-                    if themes.count > 1 { themeRow }
-                    if store.offline { offlineNote }
-                    if !keepBuilding.isEmpty { keepBuildingRow }
-                    grid
-                }
-                .padding(.horizontal, 20).padding(.bottom, 40)
+        shelf
+            .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
+            .sheet(isPresented: $showPIN) { PINSheet() }
+            .sheet(isPresented: $showAdd) { AddSetView(onAdded: { selected = $0 }) }
+            .sheet(isPresented: $showSettings) { SettingsView() }
+            .alert("Something went wrong", isPresented: Binding(get: { store.message != nil },
+                                                                 set: { if !$0 { store.message = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(store.message ?? "") }
+            #if DEBUG
+            .task {
+                if let n = UserDefaults.standard.string(forKey: "screenshotSet") { selected = n }
+                if UserDefaults.standard.bool(forKey: "screenshotAdd") { showAdd = true }
             }
-            .background(Theme.ground)
-            .refreshable { await store.load() }
-            .searchable(text: $query, prompt: "Find a set on the shelf")
-            .navigationTitle("BRICK Shelf")
-            .toolbar { toolbar }
-            .navigationDestination(for: String.self) { SetDetailView(number: $0) }
-            .overlay { emptyState }
+            #endif
+    }
+
+    @ViewBuilder private var shelf: some View {
+        if sizeClass == .regular, let sel = selected {
+            // Unfolded + a set chosen: the shelf on the left, that set on the right.
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                shelfList.navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
+            } detail: {
+                NavigationStack {
+                    SetDetailView(number: sel)
+                        .toolbar {
+                            ToolbarItem(placement: .topBarLeading) {
+                                Button { selected = nil } label: { Image(systemName: "chevron.left") }
+                                    .accessibilityLabel("Back to the shelf")
+                            }
+                        }
+                }
+                .id(sel)   // a fresh detail per selection
+            }
+            .navigationSplitViewStyle(.balanced)
+        } else {
+            // Compact, OR unfolded with nothing chosen yet: the shelf fills the screen.
+            NavigationStack {
+                shelfList
+                    .navigationDestination(item: $selected) { SetDetailView(number: $0) }
+            }
         }
-        .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
-        .sheet(isPresented: $showPIN) { PINSheet() }
-        .sheet(isPresented: $showAdd) { AddSetView(onAdded: { path = [$0] }) }
-        .sheet(isPresented: $showSettings) { SettingsView() }
-        .sheet(isPresented: $showBuilders) { BuildersView() }
-        .alert("Something went wrong", isPresented: Binding(get: { store.message != nil },
-                                                             set: { if !$0 { store.message = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: { Text(store.message ?? "") }
-        #if DEBUG
-        .task {
-            if let n = UserDefaults.standard.string(forKey: "screenshotSet") { path = [n] }
-            if UserDefaults.standard.bool(forKey: "screenshotAdd") { showAdd = true }
+    }
+
+    private var shelfList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                builders
+                if themes.count > 1 { themeRow }
+                if store.offline { offlineNote }
+                if !keepBuilding.isEmpty { keepBuildingRow }
+                grid
+            }
+            .padding(.horizontal, 20).padding(.bottom, 40)
         }
-        #endif
+        .background(Theme.ground)
+        .refreshable { await store.load() }
+        .searchable(text: $query, prompt: "Find a set on the shelf")
+        .navigationTitle("BRICK Shelf")
+        .toolbar { toolbar }
+        .overlay { emptyState }
     }
 
     // MARK: pieces
@@ -108,10 +137,13 @@ struct ShelfView: View {
                         .buttonStyle(.plain)
                         .accessibilityAddTraits(builder == name ? .isSelected : [])
                     }
-                    if store.hasMega {
+                    // Only shows once the shelf holds more than one brand, and lists
+                    // only the brands actually present (LEGO / MEGA / Brick Shop).
+                    if store.brandChoices.count > 1 {
                         Divider().frame(height: 28).padding(.horizontal, 4)
                         Picker("Brand", selection: $brand) {
-                            Text("All").tag("all"); Text("LEGO").tag("lego"); Text("MEGA").tag("mega")
+                            Text("All").tag("all")
+                            ForEach(store.brandChoices, id: \.tag) { Text($0.label).tag($0.tag) }
                         }
                         .pickerStyle(.segmented).fixedSize()
                     }
@@ -177,7 +209,7 @@ struct ShelfView: View {
                               : [GridItem(.adaptive(minimum: 200), spacing: 16)]
         return LazyVGrid(columns: columns, spacing: compact ? 12 : 16) {
             ForEach(shown) { s in
-                NavigationLink(value: s.number) { SetCard(set: s, compact: compact) }.buttonStyle(.plain)
+                Button { selected = s.number } label: { SetCard(set: s, compact: compact) }.buttonStyle(.plain)
             }
         }
     }
@@ -204,7 +236,6 @@ struct ShelfView: View {
             if store.isAdmin {
                 Button { showAdd = true } label: { Label("Add a set", systemImage: "plus") }
                 Menu {
-                    Button { showBuilders = true } label: { Label("Builders", systemImage: "person.2") }
                     Button { showSettings = true } label: { Label("Manuals on this device", systemImage: "arrow.down.circle") }
                     Button(role: .destructive) { store.lock() } label: { Label("Lock grown-ups mode", systemImage: "lock") }
                 } label: { Label("Grown-ups", systemImage: "lock.open.fill") }
@@ -230,7 +261,7 @@ struct SetCard: View {
             HStack(spacing: 6) {
                 Text(set.number).font(Theme.text(.subheadline).monospacedDigit()).foregroundStyle(Theme.ink2)
                 Spacer()
-                BrandBadge(mega: set.isMega, height: compact ? 18 : 22)
+                BrandBadge(brand: set.brand, height: compact ? 18 : 22)
                 ThemeBadge(theme: set.themeName, height: compact ? 18 : 22)
             }
             HStack(spacing: 5) {

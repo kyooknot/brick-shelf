@@ -4,7 +4,7 @@ Type a set number or scan the box barcode; the shelf fetches every booklet PDF
 and the box art from LEGO and keeps them on the NAS. The web page is for adding
 and browsing; /api/sets is what the iPad app reads.
 
-Built to replace a document-OCR stack (Paperless-ngx) that was doing a file
+Replaced Paperless-ngx (CT105), which was a document-OCR stack doing a file
 shelf's job.
 """
 
@@ -28,14 +28,13 @@ from pydantic import BaseModel
 from . import admin as A
 from . import mega as M
 from . import sources as S
-from .shelf import Builders, Shelf, booklet_filename
+from .shelf import OWNERS, Shelf, booklet_filename
 
 log = logging.getLogger("legoshelf")
 HERE = Path(__file__).parent
 DATA = Path(os.environ.get("LEGOSHELF_DATA", "/srv/lego"))
 
 shelf = Shelf(DATA)
-builders = Builders(DATA)
 catalog = M.Catalog(DATA / "mega-catalog.json")
 app = FastAPI(title="BRICK Shelf")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
@@ -130,6 +129,8 @@ async def _fetch_mega(c, s: dict, folder: Path) -> None:
             log.exception("MEGA catalog refresh failed")
     entry = catalog.get(code)
     if entry:
+        # The catalog knows which Mattel line this is (MEGA or Brick Shop); trust it.
+        s["brand"] = entry.get("brand", s.get("brand", "MEGA"))
         s.update({"name": s.get("name") or entry["name"], "theme": entry["theme"]})
         urls = [(b["pdf"], b["name"]) for b in entry["builds"]]
         image = entry.get("image")
@@ -140,7 +141,8 @@ async def _fetch_mega(c, s: dict, folder: Path) -> None:
                                  "(three letters, two numbers), or upload a PDF instead.")
         urls = [(u, f"Book {i} of {len(parts)}" if len(parts) > 1 else "Instructions") for i, u in enumerate(parts, 1)]
         image = None
-        s["name"] = s.get("name") or f"MEGA {code}"
+        noun = "Brick Shop" if s.get("brand") == "BRICK_SHOP" else "MEGA"
+        s["name"] = s.get("name") or f"{noun} {code}"
     s["booklets"] = []
     for i, (u, lab) in enumerate(urls, 1):
         dest = folder / (f"{code}.pdf" if len(urls) == 1 else f"{code}-{i}of{len(urls)}.pdf")
@@ -159,7 +161,7 @@ async def fetch_set(num: str) -> None:
     folder = shelf.folder(num)
     try:
         async with S.client() as c:
-            await (_fetch_mega if s.get("brand") == "MEGA" else _fetch_lego)(c, s, folder)
+            await (_fetch_mega if s.get("brand") in ("MEGA", "BRICK_SHOP") else _fetch_lego)(c, s, folder)
         s["status"], s["error"] = "ready", None
         log.info("set %s ready: %d booklets", num, len(s["booklets"]))
     except Exception as e:  # noqa: BLE001 - every failure must land on the card, not in a log nobody reads
@@ -196,53 +198,14 @@ class Owners(BaseModel):
 
 
 def _owners(xs: list[str]) -> list[str]:
-    return [o for o in builders.all() if o in xs]
-
-
-class Builder(BaseModel):
-    name: str
-
-
-@app.get("/api/owners")
-async def list_builders():
-    return {"owners": builders.all()}
-
-
-@app.post("/api/owners", dependencies=[Depends(A.require_admin)])
-async def add_builder(body: Builder):
-    try:
-        return {"owners": builders.add(body.name)}
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-
-
-@app.put("/api/owners/{name}", dependencies=[Depends(A.require_admin)])
-async def rename_builder(name: str, body: Builder):
-    """Renames the builder and re-tags every set they were on."""
-    try:
-        owners = builders.rename(name, body.name)
-    except KeyError:
-        raise HTTPException(404, f"{name} isn't a builder")
-    except ValueError as e:
-        raise HTTPException(400, str(e))
-    return {"owners": owners, "sets_updated": shelf.retag(name, Builders.clean(body.name))}
-
-
-@app.delete("/api/owners/{name}", dependencies=[Depends(A.require_admin)])
-async def remove_builder(name: str):
-    """Removes the builder and untags them from every set (the sets stay)."""
-    try:
-        owners = builders.remove(name)
-    except KeyError:
-        raise HTTPException(404, f"{name} isn't a builder")
-    return {"owners": owners, "sets_updated": shelf.retag(name, None)}
+    return [o for o in OWNERS if o in xs]
 
 
 @app.get("/", response_class=HTMLResponse)
 async def index(request: Request):
     sets = [public(s) for s in shelf.all()]
     return templates.TemplateResponse(request, "index.html",
-                                      {"sets": sets, "owners": builders.all(), "admin": A.is_admin(request)})
+                                      {"sets": sets, "owners": OWNERS, "admin": A.is_admin(request)})
 
 
 class Pin(BaseModel):
@@ -270,7 +233,7 @@ async def me(request: Request):
 
 @app.get("/api/sets")
 async def list_sets():
-    return {"owners": builders.all(), "sets": [public(s) for s in shelf.all()]}
+    return {"owners": OWNERS, "sets": [public(s) for s in shelf.all()]}
 
 
 @app.get("/api/sets/{num}")
@@ -311,9 +274,12 @@ async def search(q: str):
 @app.post("/api/sets", dependencies=[Depends(A.require_admin)])
 async def add_set(body: AddSet):
     q = re.sub(r"\s+", "", body.query)
-    brand = "MEGA" if M.is_code(q) else "LEGO"
+    # A 3-letter-2-digit code is a Mattel set; the catalog says which line (MEGA or
+    # Brick Shop). _fetch_mega re-reads the catalog and corrects the brand if this
+    # guess is stale, so a miss here is cosmetic, not wrong.
+    brand = (catalog.get(q) or {}).get("brand", "MEGA") if M.is_code(q) else "LEGO"
     try:
-        if brand == "MEGA":
+        if brand != "LEGO":
             num = q.upper()
         else:
             async with S.client() as c:
@@ -327,7 +293,7 @@ async def add_set(body: AddSet):
             shelf.put(s)
         return {"already": True, "set": public(s)}
     s = s or {"number": num, "name": body.name.strip(), "added": int(time.time()), "owners": _owners(body.owners),
-              "brand": brand, "source": "mattel.com" if brand == "MEGA" else "lego.com", "booklets": []}
+              "brand": brand, "source": "lego.com" if brand == "LEGO" else "mattel.com", "booklets": []}
     s.update({"status": "downloading", "error": None})
     shelf.put(s)
     start_fetch(num)
@@ -384,7 +350,7 @@ async def upload(num: str, file: UploadFile, name: str = Form(""), owners: str =
         raise HTTPException(422, "That file isn't a PDF")
     s = shelf.get(num) or {"number": num, "name": name.strip() or f"Set {num}", "added": int(time.time()),
                            "owners": _owners(owners.split(",")), "source": "upload", "booklets": [],
-                           "brand": "MEGA" if M.is_code(num) else "LEGO"}
+                           "brand": ((catalog.get(num) or {}).get("brand", "MEGA") if M.is_code(num) else "LEGO")}
     if name.strip():
         s["name"] = name.strip()
     folder = shelf.folder(num)

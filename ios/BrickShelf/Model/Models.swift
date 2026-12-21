@@ -36,13 +36,18 @@ struct BrickSet: Codable, Hashable, Identifiable {
     var id: String { number }
 
     var isMega: Bool { brand == "MEGA" }
+    var isBrickShop: Bool { brand == "BRICK_SHOP" }
+    /// Lower-cased brand with the underscore dropped — matches the brand filter
+    /// tags ("lego" / "mega" / "brickshop").
+    var brandTag: String { (brand ?? "LEGO").lowercased().replacingOccurrences(of: "_", with: "") }
     var isReady: Bool { status == "ready" }
     var isDownloading: Bool { status == "downloading" }
     var isFailed: Bool { status == "failed" }
     /// The building-step booklets; info booklets go last.
     var books: [Booklet] { booklets.filter { $0.info != true } + booklets.filter { $0.info == true } }
-    /// Name as shown: MEGA support-site sets can arrive without one until a grown-up names them.
-    var title: String { name.isEmpty ? "\(isMega ? "MEGA" : "Set") \(number)" : name.withoutMarks }
+    /// Name as shown: Mattel support-site sets can arrive without one until a grown-up names them.
+    var title: String { name.isEmpty ? "\(fallbackNoun) \(number)" : name.withoutMarks }
+    private var fallbackNoun: String { isMega ? "MEGA" : isBrickShop ? "Brick Shop" : "Set" }
 
     var facts: String {
         var bits: [String] = []

@@ -75,7 +75,7 @@ struct SetDetailView: View {
     private func facts(_ s: BrickSet) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
-                BrandBadge(mega: s.isMega, height: 28)
+                BrandBadge(brand: s.brand, height: 28)
                 ThemeBadge(theme: s.themeName, height: 28)
                 Text(s.number).font(Theme.text(.title3).monospacedDigit()).foregroundStyle(Theme.ink2)
             }

@@ -1,9 +1,9 @@
 """Run: python3 tests/test_logic.py  (no pytest needed; Debian packages only)."""
-import json, sys, tempfile
+import json, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from legoshelf import sources as S
-from legoshelf.shelf import Builders, Shelf, booklet_filename
+from legoshelf.shelf import Shelf, booklet_filename
 
 
 def page(entry):
@@ -105,7 +105,28 @@ def test_mega_listing_groups_a_multipack_under_one_code():
     assert rows[2]["name"] == "Hoppip" and rows[0]["theme"] == "Pokémon" and "/w_800," in rows[0]["image"]
     sets = M.group(rows)
     assert sets["JCR81"]["name"] == "Eevee & Charmander" and len(sets["JCR81"]["builds"]) == 2
+    assert sets["JCR81"]["brand"] == "MEGA"
     assert M.is_code("gky96") and not M.is_code("31175") and not M.is_code("GKY966")
+
+
+def test_brick_shop_sets_carry_their_own_brand():
+    """A Mattel Brick Shop set (e.g. the '84 Audi, JLK39) is catalogued as its own
+    brand, not MEGA, and is searchable by name and by the words 'brick shop'."""
+    from legoshelf import mega as M
+    card = ('<div class="blog__article"><a class="blog__article-image" aria-label="{lab}" href="https://x/{f}.pdf">'
+            '<img class="lazyload " src="https://images.mattel.net/image/upload/w_360,f_auto/{f}.jpg"></a></div>')
+    page = card.format(lab="’84 Audi Sport Quattro - jlk39", f="audi")
+    rows = M.parse_listing(page, "hot-wheels", "BRICK_SHOP")
+    assert rows[0]["brand"] == "BRICK_SHOP" and rows[0]["code"] == "JLK39"
+    sets = M.group(rows)
+    assert sets["JLK39"]["brand"] == "BRICK_SHOP" and sets["JLK39"]["theme"] == "Hot Wheels"
+    with tempfile.TemporaryDirectory() as d:
+        p = Path(d) / "cat.json"
+        p.write_text(json.dumps({"fetched": int(time.time()), "sets": sets}))
+        cat = M.Catalog(p)
+        by_name = cat.search("audi")
+        assert by_name and by_name[0]["number"] == "JLK39" and by_name[0]["brand"] == "BRICK_SHOP"
+        assert cat.search("brick shop")   # the brand itself is searchable
 
 
 def test_removing_a_set_moves_it_to_the_trash():
@@ -115,36 +136,6 @@ def test_removing_a_set_moves_it_to_the_trash():
         assert sh.get("77093")["name"] == "Ocarina"
         assert sh.delete("77093") and sh.get("77093") is None
         assert len(list((Path(d) / "trash").iterdir())) == 1
-
-
-def test_builders_add_rename_remove_and_retag_sets():
-    with tempfile.TemporaryDirectory() as d:
-        b, sh = Builders(Path(d)), Shelf(Path(d))
-        assert b.all() == ["Builder 1", "Builder 2"]          # nothing saved yet: the defaults
-        assert b.add("  Alex   Smith ") == ["Builder 1", "Builder 2", "Alex Smith"]
-        for bad in ("", "   ", "alex smith", "A,B", "A/B", "everyone", "x" * 25):
-            try:
-                b.add(bad)
-            except ValueError:
-                pass
-            else:
-                raise AssertionError(f"{bad!r} should be refused")
-        sh.put({"number": "1", "added": 1, "owners": ["Builder 1", "Alex Smith"]})
-        sh.put({"number": "2", "added": 2, "owners": ["Builder 2"]})
-        assert b.rename("Alex Smith", "Alex") == ["Builder 1", "Builder 2", "Alex"]
-        assert sh.retag("Alex Smith", "Alex") == 1 and sh.get("1")["owners"] == ["Builder 1", "Alex"]
-        assert b.rename("Alex", "ALEX")[-1] == "ALEX"         # a case-only rename is allowed
-        assert b.remove("Builder 1") == ["Builder 2", "ALEX"]
-        assert sh.retag("Builder 1", None) == 1 and sh.get("1")["owners"] == ["Alex"]
-        assert sh.get("2")["owners"] == ["Builder 2"]          # untouched
-        assert Builders(Path(d)).all() == ["Builder 2", "ALEX"]  # persisted
-        for fn, args in ((b.rename, ("Nobody", "X")), (b.remove, ("Nobody",))):
-            try:
-                fn(*args)
-            except KeyError:
-                pass
-            else:
-                raise AssertionError("unknown builder should raise KeyError")
 
 
 if __name__ == "__main__":

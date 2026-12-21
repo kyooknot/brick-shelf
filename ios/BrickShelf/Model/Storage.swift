@@ -5,7 +5,7 @@ import Security
 /// a plain backup file the kids could copy.
 enum Keychain {
     private static let account = "admin-token"
-    private static let service = "com.example.BrickShelf"
+    private static let service = "tech.highpine.BrickShelf"
 
     static var token: String? {
         get {
@@ -94,7 +94,7 @@ enum Library {
     }
 }
 
-/// Where each builder got to in each booklet. Keyed by builder, so two builders can be
+/// Where each builder got to in each booklet. Keyed by builder, so Abby and Teddy can be
 /// halfway through the same manual without losing each other's place.
 enum Bookmarks {
     private static let d = UserDefaults.standard
@@ -107,17 +107,6 @@ enum Bookmarks {
         d.set(pages, forKey: "pages|\(pdf)")
         d.set(pdf, forKey: "last|\(builder)|\(set)")
         d.set(Date().timeIntervalSince1970, forKey: "when|\(builder)|\(set)")
-    }
-
-    /// Moves every bookmark from one builder name to another (after a rename).
-    static func rename(_ old: String, to new: String) {
-        for key in d.dictionaryRepresentation().keys {
-            for kind in ["page", "last", "when"] where key.hasPrefix("\(kind)|\(old)|") {
-                let rest = key.dropFirst(kind.count + old.count + 2)
-                d.set(d.object(forKey: key), forKey: "\(kind)|\(new)|\(rest)")
-                d.removeObject(forKey: key)
-            }
-        }
     }
 
     /// The booklet this builder last read in a set, and when.

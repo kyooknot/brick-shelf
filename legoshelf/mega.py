@@ -26,7 +26,15 @@ from pathlib import Path
 
 import httpx
 
-BLOG = "https://shop.mattel.com/blogs/mega-building-instructions/tagged/en-us-category-{tag}"
+# Mattel publishes building instructions on two blogs with the SAME card layout:
+# the long-running MEGA line, and the newer "Mattel Brick Shop" collector line
+# (LEGO-style brick car kits that come with a Hot Wheels die-cast and carry no
+# Mega branding). Both key sets by a 3-letter-2-digit product code, so both are
+# crawled into one catalog and every set remembers which brand it is.
+BLOGS = (
+    ("MEGA", "https://shop.mattel.com/blogs/mega-building-instructions/tagged/en-us-category-{tag}"),
+    ("BRICK_SHOP", "https://shop.mattel.com/blogs/mattel-brick-shop-building-instructions/tagged/en-us-category-{tag}"),
+)
 TAGS = ("pokemon", "halo", "hot-wheels", "masters-of-the-universe", "barbie", "monster-high", "tesla", "xbox360")
 SHEET = "https://service.mattel.com/instruction_sheets/{name}.pdf"
 CATALOG_TTL = 7 * 86400
@@ -42,7 +50,7 @@ def _theme(tag: str) -> str:
             "monster-high": "Monster High", "xbox360": "Xbox 360"}.get(tag, tag.replace("-", " ").title())
 
 
-def parse_listing(page: str, tag: str) -> list[dict]:
+def parse_listing(page: str, tag: str, brand: str = "MEGA") -> list[dict]:
     out = []
     for card in page.split('class="blog__article-image"')[1:]:
         lab = re.search(r'aria-label="([^"]*)"', card)
@@ -60,23 +68,25 @@ def parse_listing(page: str, tag: str) -> list[dict]:
             # The listing asks for a 360px thumbnail; the same CDN serves a sharper one.
             "image": re.sub(r"/w_\d+,", "/w_800,", img.group(1)) if img else None,
             "theme": _theme(tag),
+            "brand": brand,
         })
     return out
 
 
 async def crawl(c: httpx.AsyncClient) -> list[dict]:
     rows = []
-    for tag in TAGS:
-        for page in range(1, 20):
-            r = await c.get(BLOG.format(tag=tag), params={"page": page})
-            if r.status_code != 200:
-                break
-            got = parse_listing(r.text, tag)
-            if not got:
-                break
-            rows += got
-            if f"?page={page + 1}" not in r.text:
-                break
+    for brand, blog in BLOGS:
+        for tag in TAGS:
+            for page in range(1, 20):
+                r = await c.get(blog.format(tag=tag), params={"page": page})
+                if r.status_code != 200:
+                    break
+                got = parse_listing(r.text, tag, brand)
+                if not got:
+                    break
+                rows += got
+                if f"?page={page + 1}" not in r.text:
+                    break
     return rows
 
 
@@ -84,7 +94,8 @@ def group(rows: list[dict]) -> dict[str, dict]:
     """Code -> one set. Several cards under one code are the builds of a multipack."""
     sets: dict[str, dict] = {}
     for r in rows:
-        s = sets.setdefault(r["code"], {"code": r["code"], "theme": r["theme"], "image": r["image"], "builds": []})
+        s = sets.setdefault(r["code"], {"code": r["code"], "brand": r.get("brand", "MEGA"),
+                                        "theme": r["theme"], "image": r["image"], "builds": []})
         if r["pdf"] not in [b["pdf"] for b in s["builds"]]:
             s["builds"].append({"name": r["name"], "pdf": r["pdf"], "image": r["image"]})
     for s in sets.values():
@@ -123,10 +134,12 @@ class Catalog:
         words = [w for w in re.split(r"\W+", q.lower()) if w]
         hits = []
         for s in self.load()["sets"].values():
-            hay = f"{s['name']} {s['theme']} mega {s['code']}".lower()
+            brand = s.get("brand", "MEGA")
+            btext = "brick shop brickshop" if brand == "BRICK_SHOP" else "mega"
+            hay = f"{s['name']} {s['theme']} {btext} {s['code']}".lower()
             if words and all(w in hay for w in words):
                 hits.append({"number": s["code"], "name": s["name"], "theme": s["theme"], "year": None,
-                             "image": s["image"], "brand": "MEGA"})
+                             "image": s["image"], "brand": brand})
         return sorted(hits, key=lambda h: h["name"])
 
 

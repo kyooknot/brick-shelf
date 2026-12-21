@@ -1,9 +1,9 @@
 import Foundation
 
-/// The shelf's JSON API (see the repo README's API table). Point `base` at your own server
+/// The shelf's JSON API (see the repo README's API table). LAN-only: brick.highpine.tech
 /// resolves to the proxy on the home network, so the iPad needs Local Network permission.
 enum API {
-    static let base = URL(string: "https://brickshelf.example.com")!   // <- change to your server
+    static let base = URL(string: "https://brick.highpine.tech")!
 
     struct Failure: LocalizedError {
         let message: String
@@ -48,22 +48,6 @@ enum API {
     }
     static func remove(_ number: String) async throws {
         let _: Ignored = try await send("DELETE", "/api/sets/\(number)")
-    }
-
-    // Builders (grown-ups settings). Names go in the path, so they're percent-encoded.
-    private static func builderPath(_ name: String) -> String {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/?#")
-        return "/api/owners/" + (name.addingPercentEncoding(withAllowedCharacters: allowed) ?? name)
-    }
-    static func addBuilder(_ name: String) async throws {
-        let _: Ignored = try await send("POST", "/api/owners", json: ["name": name])
-    }
-    static func renameBuilder(_ old: String, to new: String) async throws {
-        let _: Ignored = try await send("PUT", builderPath(old), json: ["name": new])
-    }
-    static func removeBuilder(_ name: String) async throws {
-        let _: Ignored = try await send("DELETE", builderPath(name))
     }
 
     // MARK: plumbing
