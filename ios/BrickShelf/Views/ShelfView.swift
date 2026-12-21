@@ -3,6 +3,9 @@ import SwiftUI
 /// "Everyone" isn't an owner: it shows the whole shelf and keeps its own page bookmarks.
 let everyone = "Everyone"
 
+/// Open/close animation for the unfolded two-pane (matches GameVault/Bond).
+let brickSlide: Animation = .easeInOut(duration: 0.3)
+
 struct ShelfView: View {
     @Environment(ShelfStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -17,7 +20,6 @@ struct ShelfView: View {
     /// Unfolded (regular width): the chosen set fills the detail pane. Phone-width
     /// (and the folded Duo): tapping a set pushes it.
     @State private var selected: String?
-    @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var reading: ReaderTarget?
 
     private var shown: [BrickSet] {
@@ -78,25 +80,39 @@ struct ShelfView: View {
     }
 
     @ViewBuilder private var shelf: some View {
-        if sizeClass == .regular, let sel = selected {
-            // Unfolded + a set chosen: the shelf on the left, that set on the right.
-            NavigationSplitView(columnVisibility: $columnVisibility) {
-                shelfList.navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
-            } detail: {
-                NavigationStack {
-                    SetDetailView(number: sel)
-                        .toolbar {
-                            ToolbarItem(placement: .topBarLeading) {
-                                Button { selected = nil } label: { Image(systemName: "chevron.left") }
-                                    .accessibilityLabel("Back to the shelf")
-                            }
+        if sizeClass == .regular {
+            // Hand-built two-pane so opening/closing the detail slides (like GameVault
+            // and Bond) instead of cutting: the shelf's width animates from full-screen
+            // down to a sidebar while the set's detail slides in from the trailing edge.
+            GeometryReader { geo in
+                let sidebar = min(460, max(320, geo.size.width * 0.42))
+                let open = selected != nil
+                HStack(spacing: 0) {
+                    NavigationStack { shelfList }
+                        .frame(width: open ? sidebar : geo.size.width)
+                    if let sel = selected {
+                        Divider()
+                        NavigationStack {
+                            SetDetailView(number: sel)
+                                .toolbar {
+                                    ToolbarItem(placement: .topBarLeading) {
+                                        Button { selected = nil } label: { Image(systemName: "chevron.left") }
+                                            .accessibilityLabel("Back to the shelf")
+                                    }
+                                }
                         }
+                        .id(sel)   // a fresh detail per selection
+                        .frame(width: max(0, geo.size.width - sidebar - 1))
+                        .transition(.move(edge: .trailing))
+                    }
                 }
-                .id(sel)   // a fresh detail per selection
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+                .clipped()
+                .animation(brickSlide, value: selected)
             }
-            .navigationSplitViewStyle(.balanced)
         } else {
-            // Compact, OR unfolded with nothing chosen yet: the shelf fills the screen.
+            // Compact (folded Duo / iPhone): a plain stack; tapping a set pushes it,
+            // which slides natively.
             NavigationStack {
                 shelfList
                     .navigationDestination(item: $selected) { SetDetailView(number: $0) }

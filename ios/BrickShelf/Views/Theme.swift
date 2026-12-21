@@ -113,6 +113,17 @@ struct ThemeBadge: View {
                 .foregroundStyle(Theme.ink)
                 .frame(maxWidth: height * 3.4, maxHeight: height * 1.3)
                 .accessibilityLabel(theme)
+        } else if !theme.isEmpty && theme != "Other" {
+            // No bundled logo for this line (e.g. Botanicals) — show its name as a
+            // subtle outlined wordmark so every set still shows which line it's from.
+            Text(theme.uppercased())
+                .font(.system(size: height * 0.4, weight: .bold)).tracking(0.3)
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .foregroundStyle(Theme.ink2)
+                .padding(.horizontal, height * 0.34)
+                .frame(height: height)
+                .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 1))
+                .accessibilityLabel(theme)
         }
     }
 }
