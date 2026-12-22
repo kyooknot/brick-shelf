@@ -17,6 +17,9 @@ struct BrickShelfApp: App {
                 .environment(store)
                 .tint(Theme.brick)
                 .font(Theme.text(.body))
+                // Fill the whole display (incl. the Duo's status strip) with the app
+                // colour instead of leaving a black system bar at the edges.
+                .background(Theme.ground.ignoresSafeArea())
                 .task {
                     await store.load()
                     await store.checkAdmin()

@@ -123,8 +123,7 @@ struct ShelfView: View {
     private var shelfList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                builders
-                if themes.count > 1 { themeRow }
+                filters
                 if store.offline { offlineNote }
                 if !keepBuilding.isEmpty { keepBuildingRow }
                 grid
@@ -141,57 +140,52 @@ struct ShelfView: View {
 
     // MARK: pieces
 
-    private var builders: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Who's building?").font(Theme.display(15)).foregroundStyle(Theme.ink2)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    ForEach([everyone] + store.owners, id: \.self) { name in
-                        Button { withAnimation(.snappy) { builder = name } } label: {
-                            OwnerChip(name: name, selected: builder == name, big: true)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(builder == name ? .isSelected : [])
+    // Three dropdowns — Builder, Brand, Set — instead of long chip rows, so the
+    // header stays compact as the shelf grows. Brand/Set appear only when there's
+    // more than one to choose from. Scrolls sideways if they don't fit.
+    private var filters: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                Menu {
+                    Picker("Builder", selection: $builder) {
+                        Text("Everyone").tag(everyone)
+                        ForEach(store.owners, id: \.self) { Text($0).tag($0) }
                     }
-                    // Only shows once the shelf holds more than one brand, and lists
-                    // only the brands actually present (LEGO / MEGA / Brick Shop).
-                    if store.brandChoices.count > 1 {
-                        Divider().frame(height: 28).padding(.horizontal, 4)
+                } label: { dropdown("person.2.fill", builder == everyone ? "Everyone" : builder) }
+
+                if store.brandChoices.count > 1 {
+                    Menu {
                         Picker("Brand", selection: $brand) {
-                            Text("All").tag("all")
+                            Text("All brands").tag("all")
                             ForEach(store.brandChoices, id: \.tag) { Text($0.label).tag($0.tag) }
                         }
-                        .pickerStyle(.segmented).fixedSize()
-                    }
+                    } label: { dropdown("shippingbox.fill", brand == "all" ? "All brands"
+                                        : (store.brandChoices.first { $0.tag == brand }?.label ?? "All brands")) }
                 }
-                .padding(.vertical, 2)
+
+                if themes.count > 1 {
+                    Menu {
+                        Picker("Set", selection: $themeFilter) {
+                            Text("All sets").tag("all")
+                            ForEach(themes, id: \.name) { Text("\($0.name) (\($0.count))").tag($0.name) }
+                        }
+                    } label: { dropdown("square.grid.2x2.fill", activeTheme ?? "All sets") }
+                }
             }
+            .padding(.vertical, 2)
         }
         .padding(.top, 6)
     }
 
-    private var themeRow: some View {
-        ScrollViewReader { proxy in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    chip("All sets", count: nil, value: "all")
-                    ForEach(themes, id: \.name) { chip($0.name, count: $0.count, value: $0.name).id($0.name) }
-                }
-                .padding(.vertical, 2)
-            }
-            // A remembered theme may sit off to the right; bring it into view.
-            .onAppear { if let t = activeTheme { proxy.scrollTo(t, anchor: .center) } }
+    private func dropdown(_ icon: String, _ value: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.ink2)
+            Text(value).font(Theme.display(15)).foregroundStyle(Theme.ink).lineLimit(1)
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink2)
         }
-        .padding(.top, -8)
-    }
-
-    private func chip(_ name: String, count: Int?, value: String) -> some View {
-        let on = value == "all" ? activeTheme == nil : activeTheme == value
-        return Button { withAnimation(.snappy) { themeFilter = value } } label: {
-            ThemeChip(name: name, count: count, selected: on)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .background(Theme.tile, in: Capsule())
+        .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 2))
     }
 
     private var offlineNote: some View {
