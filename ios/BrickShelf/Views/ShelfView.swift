@@ -82,14 +82,9 @@ struct ShelfView: View {
 
     @ViewBuilder private var shelf: some View {
         if sizeClass == .regular {
-            // The Duo's width is wide enough for a persistent navigation rail: the
-            // filters live on the left, and the shelf's grid + detail two-pane take
-            // the rest. (Compact keeps the filters inline at the top instead.)
-            HStack(spacing: 0) {
-                filterRail.frame(width: 232)
-                Divider()
-                duoTwoPane
-            }
+            // Filters stay at the top (not a side rail) so the grid uses the full
+            // width; selecting a set slides the detail in beside it.
+            duoTwoPane
         } else {
             // Compact (folded Duo / iPhone): a plain stack; tapping a set pushes it,
             // which slides natively.
@@ -135,7 +130,7 @@ struct ShelfView: View {
     private var shelfList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                if sizeClass == .compact { filters }   // on regular, filters live in the rail
+                filters
                 if store.offline { offlineNote }
                 if !keepBuilding.isEmpty { keepBuildingRow }
                 grid
@@ -192,33 +187,6 @@ struct ShelfView: View {
     }
 
     // Regular (Duo/iPad): the same filters stacked in a persistent left nav rail.
-    private var filterRail: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
-                BrickMark(size: 28)
-                Text("BRICK Shelf").font(Theme.display(19)).foregroundStyle(Theme.ink)
-            }
-            .padding(.bottom, 4)
-            Menu { builderPicker } label: { railDropdown("person.2.fill", "Builder", builderValue) }
-            if store.brandChoices.count > 1 { Menu { brandPicker } label: { railDropdown("shippingbox.fill", "Brand", brandValue) } }
-            if themes.count > 1 { Menu { setPicker } label: { railDropdown("square.grid.2x2.fill", "Set", setValue) } }
-            Spacer()
-            HStack(spacing: 14) {
-                if store.isAdmin {
-                    Button { showAdd = true } label: { Image(systemName: "plus.circle.fill") }
-                        .accessibilityLabel("Add a set")
-                }
-                Spacer()
-                Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
-                    .accessibilityLabel("Settings")
-            }
-            .font(.title2).tint(Theme.brick)
-        }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.panel)
-    }
-
     private func dropdown(_ icon: String, _ value: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.ink2)
@@ -228,22 +196,6 @@ struct ShelfView: View {
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(Theme.tile, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 2))
-    }
-
-    private func railDropdown(_ icon: String, _ title: String, _ value: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.ink2).frame(width: 20)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title.uppercased()).font(Theme.text(.caption2)).tracking(0.5).foregroundStyle(Theme.ink2)
-                Text(value).font(Theme.display(15)).foregroundStyle(Theme.ink).lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink2)
-        }
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity)
-        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, lineWidth: 1.5))
     }
 
     private var offlineNote: some View {
