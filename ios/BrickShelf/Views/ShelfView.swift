@@ -96,18 +96,21 @@ struct ShelfView: View {
     /// the grid narrows to a sidebar while the set's detail slides in from the right.
     private var duoTwoPane: some View {
         GeometryReader { geo in
-            let sidebar = min(460, max(320, geo.size.width * 0.44))
+            // Landscape (wide): grid + detail side by side. Portrait: the set opens
+            // full-screen over the grid (sidebar collapses to 0). Back sits on the
+            // trailing side in both.
+            let wide = geo.size.width > geo.size.height
+            let sidebar: CGFloat = wide ? min(460, max(320, geo.size.width * 0.44)) : 0
             let open = selected != nil
             HStack(spacing: 0) {
                 NavigationStack { shelfList }
                     .frame(width: open ? sidebar : geo.size.width)
                 if let sel = selected {
-                    Divider()
+                    if wide { Divider() }
                     NavigationStack {
                         SetDetailView(number: sel)
                             .toolbar {
-                                // A two-pane detail has no push to pop, so it needs its own Back.
-                                ToolbarItem(placement: .topBarLeading) {
+                                ToolbarItem(placement: .topBarTrailing) {
                                     Button { withAnimation(brickSlide) { selected = nil } } label: {
                                         Image(systemName: "chevron.left")
                                     }
@@ -116,7 +119,7 @@ struct ShelfView: View {
                             }
                     }
                     .id(sel)   // a fresh detail per selection
-                    .frame(width: max(0, geo.size.width - sidebar - 1))
+                    .frame(width: wide ? max(0, geo.size.width - sidebar - 1) : geo.size.width)
                     .transition(.move(edge: .trailing))
                 }
             }
