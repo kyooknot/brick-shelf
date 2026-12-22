@@ -9,22 +9,13 @@ let brickSlide: Animation = .easeInOut(duration: 0.3)
 struct ShelfView: View {
     @Environment(ShelfStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @Environment(\.verticalSizeClass) private var vSize
-
-    /// The unfolded iPhone Duo (phone idiom, regular in both axes): nav goes on a
-    /// right-edge rail. iPhones and iPads keep their controls in the top toolbar.
-    private var isDuo: Bool {
-        UIDevice.current.userInterfaceIdiom == .phone && sizeClass == .regular && vSize == .regular
-    }
     /// Who's building: filters the shelf to their sets and picks whose page bookmarks to use.
     @AppStorage("builder") private var builder = everyone
     @AppStorage("brand") private var brand = "all"
     @AppStorage("theme") private var themeFilter = "all"
     @AppStorage("setsPerRow") private var setsPerRow = 0   // 0 = automatic (adaptive)
     @State private var query = ""
-    @State private var showPIN = false
     @State private var showAdd = false
-    @State private var showSettings = false
     /// Unfolded (regular width): the chosen set fills the detail pane. Phone-width
     /// (and the folded Duo): tapping a set pushes it.
     @State private var selected: String?
@@ -71,13 +62,8 @@ struct ShelfView: View {
 
     var body: some View {
         shelf
-            // Right rail only on the Duo; iPhone/iPad put controls in the toolbar.
-            // On the Duo it sits out in the right status strip, flush to the edge.
-            .safeAreaInset(edge: .trailing, spacing: 0) { if isDuo { rightRail.ignoresSafeArea(edges: .trailing) } }
             .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
-            .sheet(isPresented: $showPIN) { PINSheet() }
             .sheet(isPresented: $showAdd) { AddSetView(onAdded: { selected = $0 }) }
-            .sheet(isPresented: $showSettings) { SettingsView() }
             .alert("Something went wrong", isPresented: Binding(get: { store.message != nil },
                                                                  set: { if !$0 { store.message = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -120,15 +106,12 @@ struct ShelfView: View {
                     NavigationStack {
                         SetDetailView(number: sel)
                             .toolbar {
-                                // On the Duo the rail carries Back; on an iPad two-pane
-                                // the detail needs its own (there's no push to pop).
-                                if !isDuo {
-                                    ToolbarItem(placement: .topBarLeading) {
-                                        Button { withAnimation(brickSlide) { selected = nil } } label: {
-                                            Image(systemName: "chevron.left")
-                                        }
-                                        .accessibilityLabel("Back to the shelf")
+                                // A two-pane detail has no push to pop, so it needs its own Back.
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button { withAnimation(brickSlide) { selected = nil } } label: {
+                                        Image(systemName: "chevron.left")
                                     }
+                                    .accessibilityLabel("Back to the shelf")
                                 }
                             }
                     }
@@ -202,36 +185,6 @@ struct ShelfView: View {
         .padding(.top, 6)
     }
 
-    /// Navigation on a right-edge bar (UniFi-style), not the top: Back when a set
-    /// is open on the unfolded screen, then Add and Settings. Reserved via
-    /// safeAreaInset so content never slides under it or under the Duo's status strip.
-    private var rightRail: some View {
-        VStack(spacing: 18) {
-            if sizeClass == .regular, selected != nil {
-                barButton("chevron.left", "Back to the shelf") { withAnimation(brickSlide) { selected = nil } }
-            }
-            if store.isAdmin { barButton("plus", "Add a set") { showAdd = true } }
-            barButton("gearshape.fill", "Settings") { showSettings = true }
-        }
-        .frame(maxHeight: .infinity, alignment: .center)
-        .padding(.leading, 12)
-        .padding(.trailing, 14)
-        .padding(.vertical, 16)
-    }
-
-    private func barButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Theme.brick)
-                .frame(width: 46, height: 46)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().strokeBorder(Theme.line.opacity(0.6), lineWidth: 1))
-        }
-        .accessibilityLabel(label)
-    }
-
-    // Regular (Duo/iPad): the same filters stacked in a persistent left nav rail.
     private func dropdown(_ icon: String, _ value: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: icon).font(.system(size: 12, weight: .bold)).foregroundStyle(Theme.ink2)
@@ -303,17 +256,11 @@ struct ShelfView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { BrickMark(size: 30) }
-        // Off the Duo, Add + Settings live in the toolbar (the Duo has them on the rail).
-        if !isDuo {
-            if store.isAdmin {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showAdd = true } label: { Image(systemName: "plus") }
-                        .accessibilityLabel("Add a set")
-                }
-            }
+        // Settings is a tab now; only the shelf's own Add action stays here.
+        if store.isAdmin {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
-                    .accessibilityLabel("Settings")
+                Button { showAdd = true } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add a set")
             }
         }
     }

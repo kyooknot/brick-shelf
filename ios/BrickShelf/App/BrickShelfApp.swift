@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct BrickShelfApp: App {
     @State private var store = ShelfStore()
+    @State private var tab = "shelf"
     @Environment(\.scenePhase) private var phase
     @AppStorage("appearance") private var appearance = "system"
 
@@ -14,7 +15,13 @@ struct BrickShelfApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ShelfView()
+            // Plain adaptive TabView: Settings is its own tab, so iOS 26/27 places the
+            // nav (Shelf / Settings) on the Duo's trailing rail and at the bottom when
+            // narrow — the same standard behaviour as the other apps.
+            TabView(selection: $tab) {
+                ShelfView().tabItem { Label("Shelf", systemImage: "square.grid.2x2.fill") }.tag("shelf")
+                SettingsView().tabItem { Label("Settings", systemImage: "gearshape.fill") }.tag("settings")
+            }
                 .environment(store)
                 .tint(Theme.brick)
                 .font(Theme.text(.body))

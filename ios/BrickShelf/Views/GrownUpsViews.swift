@@ -329,7 +329,6 @@ private struct Scanner: UIViewControllerRepresentable {
 /// Grown-ups: keep every manual on this device for reading away from home Wi-Fi.
 struct SettingsView: View {
     @Environment(ShelfStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance = "system"
     @AppStorage("setsPerRow") private var setsPerRow = 0
     @State private var showPIN = false
@@ -385,7 +384,7 @@ struct SettingsView: View {
                     }
 
                     Section {
-                        Button(role: .destructive) { store.lock(); dismiss() } label: {
+                        Button(role: .destructive) { store.lock() } label: {
                             Label("Lock grown-ups mode", systemImage: "lock")
                         }
                     }
@@ -422,7 +421,6 @@ struct SettingsView: View {
             }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .sheet(isPresented: $showPIN) { PINSheet() }
             .alert("Rename builder", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Name", text: $renameText)
