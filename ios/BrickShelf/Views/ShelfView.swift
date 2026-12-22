@@ -64,6 +64,7 @@ struct ShelfView: View {
 
     var body: some View {
         shelf
+            .safeAreaInset(edge: .trailing, spacing: 0) { rightRail }
             .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
             .sheet(isPresented: $showPIN) { PINSheet() }
             .sheet(isPresented: $showAdd) { AddSetView(onAdded: { selected = $0 }) }
@@ -169,38 +170,43 @@ struct ShelfView: View {
 
     // Compact: a horizontal row of dropdown pills.
     private var filters: some View {
-        HStack(spacing: 10) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 10) {
-                    Menu { builderPicker } label: { dropdown("person.2.fill", builderValue) }
-                    if store.brandChoices.count > 1 { Menu { brandPicker } label: { dropdown("shippingbox.fill", brandValue) } }
-                    if themes.count > 1 { Menu { setPicker } label: { dropdown("square.grid.2x2.fill", setValue) } }
-                }
-                .padding(.vertical, 2)
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                Menu { builderPicker } label: { dropdown("person.2.fill", builderValue) }
+                if store.brandChoices.count > 1 { Menu { brandPicker } label: { dropdown("shippingbox.fill", brandValue) } }
+                if themes.count > 1 { Menu { setPicker } label: { dropdown("square.grid.2x2.fill", setValue) } }
             }
-            Spacer(minLength: 6)
-            controls
+            .padding(.vertical, 2)
         }
         .padding(.top, 6)
     }
 
-    /// Add / Settings (and a Back when a set is open on the unfolded screen) live
-    /// here in the content — not the nav bar, whose far-right corner sits under the
-    /// Duo's system status strip and gets hidden at full width.
-    private var controls: some View {
-        HStack(spacing: 12) {
+    /// Navigation on a right-edge bar (UniFi-style), not the top: Back when a set
+    /// is open on the unfolded screen, then Add and Settings. Reserved via
+    /// safeAreaInset so content never slides under it or under the Duo's status strip.
+    private var rightRail: some View {
+        VStack(spacing: 18) {
             if sizeClass == .regular, selected != nil {
-                Button { withAnimation(brickSlide) { selected = nil } } label: { Image(systemName: "chevron.left") }
-                    .accessibilityLabel("Back to the shelf")
+                barButton("chevron.left", "Back to the shelf") { withAnimation(brickSlide) { selected = nil } }
             }
-            if store.isAdmin {
-                Button { showAdd = true } label: { Image(systemName: "plus.circle.fill") }
-                    .accessibilityLabel("Add a set")
-            }
-            Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
-                .accessibilityLabel("Settings")
+            if store.isAdmin { barButton("plus", "Add a set") { showAdd = true } }
+            barButton("gearshape.fill", "Settings") { showSettings = true }
         }
-        .font(.title2).tint(Theme.brick)
+        .frame(maxHeight: .infinity, alignment: .center)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 16)
+    }
+
+    private func barButton(_ icon: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.brick)
+                .frame(width: 46, height: 46)
+                .background(.ultraThinMaterial, in: Circle())
+                .overlay(Circle().strokeBorder(Theme.line.opacity(0.6), lineWidth: 1))
+        }
+        .accessibilityLabel(label)
     }
 
     // Regular (Duo/iPad): the same filters stacked in a persistent left nav rail.
