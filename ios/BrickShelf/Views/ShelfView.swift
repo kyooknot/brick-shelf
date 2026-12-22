@@ -81,34 +81,13 @@ struct ShelfView: View {
 
     @ViewBuilder private var shelf: some View {
         if sizeClass == .regular {
-            // Hand-built two-pane so opening/closing the detail slides (like GameVault
-            // and Bond) instead of cutting: the shelf's width animates from full-screen
-            // down to a sidebar while the set's detail slides in from the trailing edge.
-            GeometryReader { geo in
-                let sidebar = min(460, max(320, geo.size.width * 0.42))
-                let open = selected != nil
-                HStack(spacing: 0) {
-                    NavigationStack { shelfList }
-                        .frame(width: open ? sidebar : geo.size.width)
-                    if let sel = selected {
-                        Divider()
-                        NavigationStack {
-                            SetDetailView(number: sel)
-                                .toolbar {
-                                    ToolbarItem(placement: .topBarLeading) {
-                                        Button { selected = nil } label: { Image(systemName: "chevron.left") }
-                                            .accessibilityLabel("Back to the shelf")
-                                    }
-                                }
-                        }
-                        .id(sel)   // a fresh detail per selection
-                        .frame(width: max(0, geo.size.width - sidebar - 1))
-                        .transition(.move(edge: .trailing))
-                    }
-                }
-                .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
-                .clipped()
-                .animation(brickSlide, value: selected)
+            // The Duo's width is wide enough for a persistent navigation rail: the
+            // filters live on the left, and the shelf's grid + detail two-pane take
+            // the rest. (Compact keeps the filters inline at the top instead.)
+            HStack(spacing: 0) {
+                filterRail.frame(width: 232)
+                Divider()
+                duoTwoPane
             }
         } else {
             // Compact (folded Duo / iPhone): a plain stack; tapping a set pushes it,
@@ -120,10 +99,42 @@ struct ShelfView: View {
         }
     }
 
+    /// The grid + detail two-pane that fills the space to the right of the rail.
+    /// Hand-built so opening/closing the detail slides (like GameVault and Bond):
+    /// the grid narrows to a sidebar while the set's detail slides in from the right.
+    private var duoTwoPane: some View {
+        GeometryReader { geo in
+            let sidebar = min(460, max(320, geo.size.width * 0.44))
+            let open = selected != nil
+            HStack(spacing: 0) {
+                NavigationStack { shelfList }
+                    .frame(width: open ? sidebar : geo.size.width)
+                if let sel = selected {
+                    Divider()
+                    NavigationStack {
+                        SetDetailView(number: sel)
+                            .toolbar {
+                                ToolbarItem(placement: .topBarLeading) {
+                                    Button { selected = nil } label: { Image(systemName: "chevron.left") }
+                                        .accessibilityLabel("Back to the shelf")
+                                }
+                            }
+                    }
+                    .id(sel)   // a fresh detail per selection
+                    .frame(width: max(0, geo.size.width - sidebar - 1))
+                    .transition(.move(edge: .trailing))
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
+            .clipped()
+            .animation(brickSlide, value: selected)
+        }
+    }
+
     private var shelfList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                filters
+                if sizeClass == .compact { filters }   // on regular, filters live in the rail
                 if store.offline { offlineNote }
                 if !keepBuilding.isEmpty { keepBuildingRow }
                 grid
@@ -143,38 +154,58 @@ struct ShelfView: View {
     // Three dropdowns — Builder, Brand, Set — instead of long chip rows, so the
     // header stays compact as the shelf grows. Brand/Set appear only when there's
     // more than one to choose from. Scrolls sideways if they don't fit.
+    // Shared picker contents, used by both the inline filters (compact) and the rail (regular).
+    @ViewBuilder private var builderPicker: some View {
+        Picker("Builder", selection: $builder) {
+            Text("Everyone").tag(everyone)
+            ForEach(store.owners, id: \.self) { Text($0).tag($0) }
+        }
+    }
+    @ViewBuilder private var brandPicker: some View {
+        Picker("Brand", selection: $brand) {
+            Text("All brands").tag("all")
+            ForEach(store.brandChoices, id: \.tag) { Text($0.label).tag($0.tag) }
+        }
+    }
+    @ViewBuilder private var setPicker: some View {
+        Picker("Set", selection: $themeFilter) {
+            Text("All sets").tag("all")
+            ForEach(themes, id: \.name) { Text("\($0.name) (\($0.count))").tag($0.name) }
+        }
+    }
+    private var builderValue: String { builder == everyone ? "Everyone" : builder }
+    private var brandValue: String { brand == "all" ? "All brands" : (store.brandChoices.first { $0.tag == brand }?.label ?? "All brands") }
+    private var setValue: String { activeTheme ?? "All sets" }
+
+    // Compact: a horizontal row of dropdown pills.
     private var filters: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 10) {
-                Menu {
-                    Picker("Builder", selection: $builder) {
-                        Text("Everyone").tag(everyone)
-                        ForEach(store.owners, id: \.self) { Text($0).tag($0) }
-                    }
-                } label: { dropdown("person.2.fill", builder == everyone ? "Everyone" : builder) }
-
-                if store.brandChoices.count > 1 {
-                    Menu {
-                        Picker("Brand", selection: $brand) {
-                            Text("All brands").tag("all")
-                            ForEach(store.brandChoices, id: \.tag) { Text($0.label).tag($0.tag) }
-                        }
-                    } label: { dropdown("shippingbox.fill", brand == "all" ? "All brands"
-                                        : (store.brandChoices.first { $0.tag == brand }?.label ?? "All brands")) }
-                }
-
-                if themes.count > 1 {
-                    Menu {
-                        Picker("Set", selection: $themeFilter) {
-                            Text("All sets").tag("all")
-                            ForEach(themes, id: \.name) { Text("\($0.name) (\($0.count))").tag($0.name) }
-                        }
-                    } label: { dropdown("square.grid.2x2.fill", activeTheme ?? "All sets") }
-                }
+                Menu { builderPicker } label: { dropdown("person.2.fill", builderValue) }
+                if store.brandChoices.count > 1 { Menu { brandPicker } label: { dropdown("shippingbox.fill", brandValue) } }
+                if themes.count > 1 { Menu { setPicker } label: { dropdown("square.grid.2x2.fill", setValue) } }
             }
             .padding(.vertical, 2)
         }
         .padding(.top, 6)
+    }
+
+    // Regular (Duo/iPad): the same filters stacked in a persistent left nav rail.
+    private var filterRail: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                BrickMark(size: 28)
+                Text("BRICK Shelf").font(Theme.display(19)).foregroundStyle(Theme.ink)
+            }
+            .padding(.bottom, 4)
+            Menu { builderPicker } label: { railDropdown("person.2.fill", "Builder", builderValue) }
+            if store.brandChoices.count > 1 { Menu { brandPicker } label: { railDropdown("shippingbox.fill", "Brand", brandValue) } }
+            if themes.count > 1 { Menu { setPicker } label: { railDropdown("square.grid.2x2.fill", "Set", setValue) } }
+            Spacer()
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.panel)
     }
 
     private func dropdown(_ icon: String, _ value: String) -> some View {
@@ -186,6 +217,22 @@ struct ShelfView: View {
         .padding(.horizontal, 14).padding(.vertical, 9)
         .background(Theme.tile, in: Capsule())
         .overlay(Capsule().strokeBorder(Theme.line, lineWidth: 2))
+    }
+
+    private func railDropdown(_ icon: String, _ title: String, _ value: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).font(.system(size: 14, weight: .bold)).foregroundStyle(Theme.ink2).frame(width: 20)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title.uppercased()).font(Theme.text(.caption2)).tracking(0.5).foregroundStyle(Theme.ink2)
+                Text(value).font(Theme.display(15)).foregroundStyle(Theme.ink).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(Theme.ink2)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .frame(maxWidth: .infinity)
+        .background(Theme.tile, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.line, lineWidth: 1.5))
     }
 
     private var offlineNote: some View {
