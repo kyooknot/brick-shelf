@@ -9,6 +9,13 @@ let brickSlide: Animation = .easeInOut(duration: 0.3)
 struct ShelfView: View {
     @Environment(ShelfStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var vSize
+
+    /// The unfolded iPhone Duo (phone idiom, regular in both axes): nav goes on a
+    /// right-edge rail. iPhones and iPads keep their controls in the top toolbar.
+    private var isDuo: Bool {
+        UIDevice.current.userInterfaceIdiom == .phone && sizeClass == .regular && vSize == .regular
+    }
     /// Who's building: filters the shelf to their sets and picks whose page bookmarks to use.
     @AppStorage("builder") private var builder = everyone
     @AppStorage("brand") private var brand = "all"
@@ -64,7 +71,8 @@ struct ShelfView: View {
 
     var body: some View {
         shelf
-            .safeAreaInset(edge: .trailing, spacing: 0) { rightRail }
+            // Right rail only on the Duo; iPhone/iPad put controls in the toolbar.
+            .safeAreaInset(edge: .trailing, spacing: 0) { if isDuo { rightRail } }
             .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
             .sheet(isPresented: $showPIN) { PINSheet() }
             .sheet(isPresented: $showAdd) { AddSetView(onAdded: { selected = $0 }) }
@@ -109,7 +117,19 @@ struct ShelfView: View {
                 if let sel = selected {
                     Divider()
                     NavigationStack {
-                        SetDetailView(number: sel)   // Back lives in the control cluster at the top of the list
+                        SetDetailView(number: sel)
+                            .toolbar {
+                                // On the Duo the rail carries Back; on an iPad two-pane
+                                // the detail needs its own (there's no push to pop).
+                                if !isDuo {
+                                    ToolbarItem(placement: .topBarLeading) {
+                                        Button { withAnimation(brickSlide) { selected = nil } } label: {
+                                            Image(systemName: "chevron.left")
+                                        }
+                                        .accessibilityLabel("Back to the shelf")
+                                    }
+                                }
+                            }
                     }
                     .id(sel)   // a fresh detail per selection
                     .frame(width: max(0, geo.size.width - sidebar - 1))
@@ -281,6 +301,19 @@ struct ShelfView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { BrickMark(size: 30) }
+        // Off the Duo, Add + Settings live in the toolbar (the Duo has them on the rail).
+        if !isDuo {
+            if store.isAdmin {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showAdd = true } label: { Image(systemName: "plus") }
+                        .accessibilityLabel("Add a set")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
+                    .accessibilityLabel("Settings")
+            }
+        }
     }
 }
 
