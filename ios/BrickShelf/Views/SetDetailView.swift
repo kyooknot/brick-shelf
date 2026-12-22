@@ -33,6 +33,7 @@ struct SetDetailView: View {
                 .background(Theme.ground)
                 .navigationTitle(s.displayNumber)
                 .navigationBarTitleDisplayMode(.inline)
+                .modifier(StandardBack())
                 .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
                 .alert("Name this set", isPresented: $renaming) {
                     TextField("Name", text: $newName)
@@ -178,5 +179,25 @@ struct BookletCard: View {
         .background(Theme.panel, in: RoundedRectangle(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Theme.line))
         .contentShape(Rectangle())
+    }
+}
+/// Replaces the system back button (whose label is the previous screen's title, so
+/// it reads inconsistently as the title, "Back", or nothing) with a steady "Back".
+struct StandardBack: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { dismiss() } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.backward").fontWeight(.semibold)
+                            Text("Back")
+                        }
+                    }
+                    .accessibilityLabel("Back")
+                }
+            }
     }
 }

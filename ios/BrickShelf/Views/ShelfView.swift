@@ -74,30 +74,11 @@ struct ShelfView: View {
     }
 
     @ViewBuilder private var shelf: some View {
-        if sizeClass == .regular {
-            // Wide (unfolded Duo / iPad): the standard split view — grid on the left,
-            // the selected set on the right. No custom Back; the grid stays visible.
-            // (Same pattern as HPT.)
-            NavigationSplitView {
-                shelfList.navigationSplitViewColumnWidth(min: 360, ideal: 440)
-            } detail: {
-                NavigationStack {
-                    if let sel = selected {
-                        SetDetailView(number: sel).id(sel)
-                    } else {
-                        ContentUnavailableView("No set selected", systemImage: "shippingbox",
-                                               description: Text("Pick a set to see its instructions."))
-                    }
-                }
-            }
-            .navigationSplitViewStyle(.balanced)
-        } else {
-            // Compact (folded Duo / iPhone): a plain stack; tapping a set pushes it
-            // with the standard back button and native slide.
-            NavigationStack {
-                shelfList
-                    .navigationDestination(item: $selected) { SetDetailView(number: $0) }
-            }
+        // Full-screen everywhere: the grid uses the full width, and tapping a set
+        // pushes it full-screen with a standard Back button — same on every device.
+        NavigationStack {
+            shelfList
+                .navigationDestination(item: $selected) { SetDetailView(number: $0) }
         }
     }
 
