@@ -66,6 +66,23 @@ enum API {
         return try JSONDecoder().decode(BrickSet.self, from: data)
     }
 
+    // MARK: builders
+
+    static func owners() async throws -> [String] { try await get("/api/owners", as: OwnersResp.self).owners }
+    static func addOwner(_ name: String) async throws -> [String] {
+        let r: OwnersResp = try await send("POST", "/api/owners", json: ["name": name]); return r.owners
+    }
+    static func renameOwner(_ old: String, to name: String) async throws -> [String] {
+        let r: OwnersResp = try await send("PUT", "/api/owners/\(enc(old))", json: ["name": name]); return r.owners
+    }
+    static func removeOwner(_ name: String) async throws -> [String] {
+        let r: OwnersResp = try await send("DELETE", "/api/owners/\(enc(name))"); return r.owners
+    }
+    private static func enc(_ s: String) -> String {
+        s.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? s
+    }
+    private struct OwnersResp: Decodable { let owners: [String] }
+
     static func retry(_ number: String) async throws {
         let _: Ignored = try await send("POST", "/api/sets/\(number)/retry")
     }

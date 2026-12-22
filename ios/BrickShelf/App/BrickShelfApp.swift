@@ -4,6 +4,7 @@ import SwiftUI
 struct BrickShelfApp: App {
     @State private var store = ShelfStore()
     @Environment(\.scenePhase) private var phase
+    @AppStorage("appearance") private var appearance = "system"
 
     init() {
         let nav = UINavigationBar.appearance()
@@ -20,6 +21,7 @@ struct BrickShelfApp: App {
                 // Fill the whole display (incl. the Duo's status strip) with the app
                 // colour instead of leaving a black system bar at the edges.
                 .background(Theme.ground.ignoresSafeArea())
+                .preferredColorScheme(appearance == "light" ? .light : appearance == "dark" ? .dark : nil)
                 .task {
                     await store.load()
                     await store.checkAdmin()

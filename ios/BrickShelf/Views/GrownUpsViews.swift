@@ -330,19 +330,80 @@ private struct Scanner: UIViewControllerRepresentable {
 struct SettingsView: View {
     @Environment(ShelfStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("setsPerRow") private var setsPerRow = 0
+    @State private var showPIN = false
+    @State private var newBuilder = ""
+    @State private var renaming: String?
+    @State private var renameText = ""
+    @State private var note: String?
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
+                    Picker("Theme", selection: $appearance) {
+                        Text("System").tag("system"); Text("Light").tag("light"); Text("Dark").tag("dark")
+                    }
+                    Picker("Sets per row", selection: $setsPerRow) {
+                        Text("Automatic").tag(0)
+                        ForEach(2...6, id: \.self) { Text("\($0)").tag($0) }
+                    }
+                } header: {
+                    Text("Appearance")
+                } footer: {
+                    Text("“Automatic” fits as many as the screen allows.")
+                }
+
+                if store.isAdmin {
+                    Section {
+                        ForEach(store.owners, id: \.self) { o in
+                            HStack {
+                                OwnerChip(name: o)
+                                Spacer()
+                                Button { renaming = o; renameText = o } label: { Image(systemName: "pencil") }
+                                    .buttonStyle(.borderless).tint(Theme.ink2)
+                            }
+                        }
+                        .onDelete { idx in
+                            let names = idx.map { store.owners[$0] }
+                            Task { for n in names { await run { try await store.removeOwner(n) } } }
+                        }
+                        HStack {
+                            TextField("Add a builder", text: $newBuilder)
+                                .textInputAutocapitalization(.words)
+                            Button("Add") {
+                                let n = newBuilder; newBuilder = ""
+                                Task { await run { try await store.addOwner(n) } }
+                            }
+                            .disabled(newBuilder.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+                    } header: {
+                        Text("Builders")
+                    } footer: {
+                        Text("Renaming a builder re-tags their sets. Removing one leaves their sets on the shelf, just untagged.")
+                    }
+
+                    Section {
+                        Button(role: .destructive) { store.lock(); dismiss() } label: {
+                            Label("Lock grown-ups mode", systemImage: "lock")
+                        }
+                    }
+                } else {
+                    Section {
+                        Button { showPIN = true } label: { Label("Unlock grown-ups mode", systemImage: "lock.fill") }
+                    } footer: {
+                        Text("Adding sets and managing builders need the grown-ups PIN.")
+                    }
+                }
+
+                if let note { Section { Text(note).foregroundStyle(Theme.bad) } }
+
+                Section("Manuals on this device") {
                     LabeledContent("Manuals on the shelf", value: "\(store.allBooklets.count)")
                     LabeledContent("Saved on this device",
                                    value: "\(store.allBooklets.filter { Library.has($0.pdf) }.count)")
                     LabeledContent("Space used", value: ByteCountFormatter.string(fromByteCount: Library.bytesOnDevice, countStyle: .file))
-                } footer: {
-                    Text("Manuals are saved the first time they're opened. Saving them all lets every set open without Wi-Fi.")
-                }
-                Section {
                     if store.savingAll {
                         ProgressView(value: Double(store.savedCount), total: Double(max(store.allBooklets.count, 1))) {
                             Text("Saving \(store.savedCount) of \(store.allBooklets.count)…")
@@ -359,9 +420,19 @@ struct SettingsView: View {
                     }
                 }
             }
-            .navigationTitle("Manuals on this device")
+            .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .sheet(isPresented: $showPIN) { PINSheet() }
+            .alert("Rename builder", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+                TextField("Name", text: $renameText)
+                Button("Save") { if let o = renaming { Task { await run { try await store.renameOwner(o, to: renameText) } } } }
+                Button("Cancel", role: .cancel) {}
+            }
         }
+    }
+
+    private func run(_ work: () async throws -> Void) async {
+        do { note = nil; try await work() } catch { note = error.localizedDescription }
     }
 }

@@ -13,6 +13,7 @@ struct ShelfView: View {
     @AppStorage("builder") private var builder = everyone
     @AppStorage("brand") private var brand = "all"
     @AppStorage("theme") private var themeFilter = "all"
+    @AppStorage("setsPerRow") private var setsPerRow = 0   // 0 = automatic (adaptive)
     @State private var query = ""
     @State private var showPIN = false
     @State private var showAdd = false
@@ -202,6 +203,16 @@ struct ShelfView: View {
             if store.brandChoices.count > 1 { Menu { brandPicker } label: { railDropdown("shippingbox.fill", "Brand", brandValue) } }
             if themes.count > 1 { Menu { setPicker } label: { railDropdown("square.grid.2x2.fill", "Set", setValue) } }
             Spacer()
+            HStack(spacing: 14) {
+                if store.isAdmin {
+                    Button { showAdd = true } label: { Image(systemName: "plus.circle.fill") }
+                        .accessibilityLabel("Add a set")
+                }
+                Spacer()
+                Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
+                    .accessibilityLabel("Settings")
+            }
+            .font(.title2).tint(Theme.brick)
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -262,9 +273,15 @@ struct ShelfView: View {
     /// Two across on a phone; as many as fit on an iPad. Cards stretch to fill the row.
     private var grid: some View {
         let compact = sizeClass == .compact
-        let columns = compact ? Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
-                              : [GridItem(.adaptive(minimum: 200), spacing: 16)]
-        return LazyVGrid(columns: columns, spacing: compact ? 12 : 16) {
+        let gap: CGFloat = compact ? 12 : 16
+        let columns: [GridItem]
+        if setsPerRow > 0 {
+            columns = Array(repeating: GridItem(.flexible(), spacing: gap), count: setsPerRow)
+        } else {
+            columns = compact ? Array(repeating: GridItem(.flexible(), spacing: gap), count: 2)
+                              : [GridItem(.adaptive(minimum: 200), spacing: gap)]
+        }
+        return LazyVGrid(columns: columns, spacing: gap) {
             ForEach(shown) { s in
                 Button { selected = s.number } label: { SetCard(set: s, compact: compact) }.buttonStyle(.plain)
             }
@@ -290,15 +307,8 @@ struct ShelfView: View {
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { BrickMark(size: 30) }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            if store.isAdmin {
-                Button { showAdd = true } label: { Label("Add a set", systemImage: "plus") }
-                Menu {
-                    Button { showSettings = true } label: { Label("Manuals on this device", systemImage: "arrow.down.circle") }
-                    Button(role: .destructive) { store.lock() } label: { Label("Lock grown-ups mode", systemImage: "lock") }
-                } label: { Label("Grown-ups", systemImage: "lock.open.fill") }
-            } else {
-                Button { showPIN = true } label: { Label("Grown-ups", systemImage: "lock.fill") }
-            }
+            if store.isAdmin { Button { showAdd = true } label: { Label("Add a set", systemImage: "plus") } }
+            Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
         }
     }
 }

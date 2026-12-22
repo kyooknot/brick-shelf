@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import subprocess
 import os
@@ -57,6 +58,35 @@ def clean_code(code: str) -> str:
 
 def set_key(brand: str, code: str) -> str:
     return f"{BRAND_PREFIX[brand]}-{clean_code(code)}"
+
+
+# Builders (the people whose sets/bookmarks the shelf tracks) are now editable and
+# stored in owners.json; the old fixed OWNERS tuple seeds a fresh install.
+OWNERS_FILE = DATA / "owners.json"
+
+
+def owners_list() -> list[str]:
+    try:
+        v = json.loads(OWNERS_FILE.read_text())
+        if isinstance(v, list) and v:
+            return [str(x) for x in v]
+    except (OSError, ValueError):
+        pass
+    return list(OWNERS)
+
+
+def save_owners(xs: list[str]) -> list[str]:
+    tmp = OWNERS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(xs, ensure_ascii=False, indent=1))
+    os.replace(tmp, OWNERS_FILE)
+    return xs
+
+
+def clean_owner(name: str) -> str:
+    name = " ".join(name.split())
+    if not name or len(name) > 24 or "," in name or "/" in name:
+        raise HTTPException(422, "A builder's name is 1–24 characters, with no commas or slashes.")
+    return name
 app = FastAPI(title="BRICK Shelf")
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 app.mount("/files", StaticFiles(directory=shelf.sets), name="files")
@@ -220,7 +250,7 @@ class Owners(BaseModel):
 
 
 def _owners(xs: list[str]) -> list[str]:
-    return [o for o in OWNERS if o in xs]
+    return [o for o in owners_list() if o in xs]
 
 
 BRAND_ORDER = ["LEGO", "MEGA", "BRICK_SHOP", "COBI", "CADA", "MOULD_KING", "NIFELIZ"]
@@ -231,7 +261,7 @@ async def index(request: Request):
     sets = [public(s) for s in shelf.all()]
     present = [b for b in BRAND_ORDER if any((s.get("brand") or "LEGO") == b for s in sets)]
     return templates.TemplateResponse(request, "index.html",
-                                      {"sets": sets, "owners": OWNERS, "admin": A.is_admin(request),
+                                      {"sets": sets, "owners": owners_list(), "admin": A.is_admin(request),
                                        "brands": present, "brand_labels": BRAND_LABELS,
                                        "upload_brands": [b for b in BRAND_ORDER if b in UPLOAD_BRANDS]})
 
@@ -259,9 +289,56 @@ async def me(request: Request):
     return {"admin": A.is_admin(request)}
 
 
+class OwnerName(BaseModel):
+    name: str
+
+
+@app.get("/api/owners")
+async def get_owners():
+    return {"owners": owners_list()}
+
+
+@app.post("/api/owners", dependencies=[Depends(A.require_admin)])
+async def add_owner(body: OwnerName):
+    name = clean_owner(body.name)
+    xs = owners_list()
+    if name in xs:
+        raise HTTPException(409, f"{name} is already a builder.")
+    return {"owners": save_owners(xs + [name])}
+
+
+@app.put("/api/owners/{old}", dependencies=[Depends(A.require_admin)])
+async def rename_owner(old: str, body: OwnerName):
+    new = clean_owner(body.name)
+    xs = owners_list()
+    if old not in xs:
+        raise HTTPException(404, f"{old} isn't a builder.")
+    if new != old and new in xs:
+        raise HTTPException(409, f"{new} is already a builder.")
+    save_owners([new if o == old else o for o in xs])
+    for s in shelf.all():          # carry the rename onto every set they're tagged on
+        if old in (s.get("owners") or []):
+            s["owners"] = [new if o == old else o for o in s["owners"]]
+            shelf.put(s)
+    return {"owners": owners_list()}
+
+
+@app.delete("/api/owners/{name}", dependencies=[Depends(A.require_admin)])
+async def remove_owner(name: str):
+    xs = owners_list()
+    if name not in xs:
+        raise HTTPException(404, f"{name} isn't a builder.")
+    save_owners([o for o in xs if o != name])
+    for s in shelf.all():          # untag them; their sets stay on the shelf
+        if name in (s.get("owners") or []):
+            s["owners"] = [o for o in s["owners"] if o != name]
+            shelf.put(s)
+    return {"owners": owners_list()}
+
+
 @app.get("/api/sets")
 async def list_sets():
-    return {"owners": OWNERS, "sets": [public(s) for s in shelf.all()]}
+    return {"owners": owners_list(), "sets": [public(s) for s in shelf.all()]}
 
 
 @app.get("/api/sets/{num}")

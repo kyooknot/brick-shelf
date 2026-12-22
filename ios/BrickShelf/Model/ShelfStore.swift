@@ -89,6 +89,14 @@ final class ShelfStore {
         isAdmin = true
     }
 
+    func addOwner(_ name: String) async throws { owners = try await API.addOwner(name) }
+    func renameOwner(_ old: String, to new: String) async throws {
+        owners = try await API.renameOwner(old, to: new); await load()   // sets' owner tags changed
+    }
+    func removeOwner(_ name: String) async throws {
+        owners = try await API.removeOwner(name); await load()
+    }
+
     func lock() {
         Keychain.token = nil
         isAdmin = false
