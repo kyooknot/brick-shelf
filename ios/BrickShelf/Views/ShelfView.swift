@@ -72,7 +72,8 @@ struct ShelfView: View {
     var body: some View {
         shelf
             // Right rail only on the Duo; iPhone/iPad put controls in the toolbar.
-            .safeAreaInset(edge: .trailing, spacing: 0) { if isDuo { rightRail } }
+            // On the Duo it sits out in the right status strip, flush to the edge.
+            .safeAreaInset(edge: .trailing, spacing: 0) { if isDuo { rightRail.ignoresSafeArea(edges: .trailing) } }
             .fullScreenCover(item: $reading) { ReaderView(target: $0, builder: builder) }
             .sheet(isPresented: $showPIN) { PINSheet() }
             .sheet(isPresented: $showAdd) { AddSetView(onAdded: { selected = $0 }) }
@@ -213,7 +214,8 @@ struct ShelfView: View {
             barButton("gearshape.fill", "Settings") { showSettings = true }
         }
         .frame(maxHeight: .infinity, alignment: .center)
-        .padding(.horizontal, 12)
+        .padding(.leading, 12)
+        .padding(.trailing, 14)
         .padding(.vertical, 16)
     }
 
