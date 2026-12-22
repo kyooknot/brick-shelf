@@ -201,9 +201,15 @@ struct StandardBack: ViewModifier {
             .toolbar {
                 ToolbarItem(placement: onDuo ? .topBarTrailing : .topBarLeading) {
                     Button { dismiss() } label: {
-                        HStack(spacing: 4) {
+                        if onDuo {
+                            // Duo: a bare chevron in the right control column, matching Safari.
                             Image(systemName: "chevron.backward").fontWeight(.semibold)
-                            Text("Back")
+                        } else {
+                            // Candybar/iPad: the full "‹ Back" so the label never reads as a title.
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.backward").fontWeight(.semibold)
+                                Text("Back")
+                            }
                         }
                     }
                     .accessibilityLabel("Back")
