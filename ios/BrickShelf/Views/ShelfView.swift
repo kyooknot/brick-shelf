@@ -3,9 +3,6 @@ import SwiftUI
 /// "Everyone" isn't an owner: it shows the whole shelf and keeps its own page bookmarks.
 let everyone = "Everyone"
 
-/// Open/close animation for the unfolded two-pane (matches GameVault/Bond).
-let brickSlide: Animation = .easeInOut(duration: 0.3)
-
 struct ShelfView: View {
     @Environment(ShelfStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -78,54 +75,29 @@ struct ShelfView: View {
 
     @ViewBuilder private var shelf: some View {
         if sizeClass == .regular {
-            // Filters stay at the top (not a side rail) so the grid uses the full
-            // width; selecting a set slides the detail in beside it.
-            duoTwoPane
+            // Wide (unfolded Duo / iPad): the standard split view — grid on the left,
+            // the selected set on the right. No custom Back; the grid stays visible.
+            // (Same pattern as HPT.)
+            NavigationSplitView {
+                shelfList.navigationSplitViewColumnWidth(min: 360, ideal: 440)
+            } detail: {
+                NavigationStack {
+                    if let sel = selected {
+                        SetDetailView(number: sel).id(sel)
+                    } else {
+                        ContentUnavailableView("No set selected", systemImage: "shippingbox",
+                                               description: Text("Pick a set to see its instructions."))
+                    }
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
         } else {
-            // Compact (folded Duo / iPhone): a plain stack; tapping a set pushes it,
-            // which slides natively.
+            // Compact (folded Duo / iPhone): a plain stack; tapping a set pushes it
+            // with the standard back button and native slide.
             NavigationStack {
                 shelfList
                     .navigationDestination(item: $selected) { SetDetailView(number: $0) }
             }
-        }
-    }
-
-    /// The grid + detail two-pane that fills the space to the right of the rail.
-    /// Hand-built so opening/closing the detail slides (like GameVault and Bond):
-    /// the grid narrows to a sidebar while the set's detail slides in from the right.
-    private var duoTwoPane: some View {
-        GeometryReader { geo in
-            // Landscape (wide): grid + detail side by side. Portrait: the set opens
-            // full-screen over the grid (sidebar collapses to 0). Back sits on the
-            // trailing side in both.
-            let wide = geo.size.width > geo.size.height
-            let sidebar: CGFloat = wide ? min(460, max(320, geo.size.width * 0.44)) : 0
-            let open = selected != nil
-            HStack(spacing: 0) {
-                NavigationStack { shelfList }
-                    .frame(width: open ? sidebar : geo.size.width)
-                if let sel = selected {
-                    if wide { Divider() }
-                    NavigationStack {
-                        SetDetailView(number: sel)
-                            .toolbar {
-                                ToolbarItem(placement: .topBarTrailing) {
-                                    Button { withAnimation(brickSlide) { selected = nil } } label: {
-                                        Image(systemName: "chevron.left")
-                                    }
-                                    .accessibilityLabel("Back to the shelf")
-                                }
-                            }
-                    }
-                    .id(sel)   // a fresh detail per selection
-                    .frame(width: wide ? max(0, geo.size.width - sidebar - 1) : geo.size.width)
-                    .transition(.move(edge: .trailing))
-                }
-            }
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .leading)
-            .clipped()
-            .animation(brickSlide, value: selected)
         }
     }
 
