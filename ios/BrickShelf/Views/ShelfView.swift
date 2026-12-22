@@ -108,13 +108,7 @@ struct ShelfView: View {
                 if let sel = selected {
                     Divider()
                     NavigationStack {
-                        SetDetailView(number: sel)
-                            .toolbar {
-                                ToolbarItem(placement: .topBarLeading) {
-                                    Button { selected = nil } label: { Image(systemName: "chevron.left") }
-                                        .accessibilityLabel("Back to the shelf")
-                                }
-                            }
+                        SetDetailView(number: sel)   // Back lives in the control cluster at the top of the list
                     }
                     .id(sel)   // a fresh detail per selection
                     .frame(width: max(0, geo.size.width - sidebar - 1))
@@ -175,15 +169,38 @@ struct ShelfView: View {
 
     // Compact: a horizontal row of dropdown pills.
     private var filters: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
-                Menu { builderPicker } label: { dropdown("person.2.fill", builderValue) }
-                if store.brandChoices.count > 1 { Menu { brandPicker } label: { dropdown("shippingbox.fill", brandValue) } }
-                if themes.count > 1 { Menu { setPicker } label: { dropdown("square.grid.2x2.fill", setValue) } }
+        HStack(spacing: 10) {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 10) {
+                    Menu { builderPicker } label: { dropdown("person.2.fill", builderValue) }
+                    if store.brandChoices.count > 1 { Menu { brandPicker } label: { dropdown("shippingbox.fill", brandValue) } }
+                    if themes.count > 1 { Menu { setPicker } label: { dropdown("square.grid.2x2.fill", setValue) } }
+                }
+                .padding(.vertical, 2)
             }
-            .padding(.vertical, 2)
+            Spacer(minLength: 6)
+            controls
         }
         .padding(.top, 6)
+    }
+
+    /// Add / Settings (and a Back when a set is open on the unfolded screen) live
+    /// here in the content — not the nav bar, whose far-right corner sits under the
+    /// Duo's system status strip and gets hidden at full width.
+    private var controls: some View {
+        HStack(spacing: 12) {
+            if sizeClass == .regular, selected != nil {
+                Button { withAnimation(brickSlide) { selected = nil } } label: { Image(systemName: "chevron.left") }
+                    .accessibilityLabel("Back to the shelf")
+            }
+            if store.isAdmin {
+                Button { showAdd = true } label: { Image(systemName: "plus.circle.fill") }
+                    .accessibilityLabel("Add a set")
+            }
+            Button { showSettings = true } label: { Image(systemName: "gearshape.fill") }
+                .accessibilityLabel("Settings")
+        }
+        .font(.title2).tint(Theme.brick)
     }
 
     // Regular (Duo/iPad): the same filters stacked in a persistent left nav rail.
@@ -258,10 +275,6 @@ struct ShelfView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) { BrickMark(size: 30) }
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if store.isAdmin { Button { showAdd = true } label: { Label("Add a set", systemImage: "plus") } }
-            Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-        }
     }
 }
 
