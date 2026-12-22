@@ -185,11 +185,21 @@ struct BookletCard: View {
 /// it reads inconsistently as the title, "Back", or nothing) with a steady "Back".
 struct StandardBack: ViewModifier {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var vSize
+    @State private var trailingInset: CGFloat = 0
+
+    /// The iPhone Duo reserves a trailing status column (clock/battery), which shows up
+    /// as a trailing safe-area inset. Candybar phones and iPads have none in portrait,
+    /// and landscape phones are compact-height — so this is Duo-only. On the Duo the back
+    /// control belongs in that right column; everywhere else it stays top-left.
+    private var onDuo: Bool { trailingInset > 20 && vSize == .regular }
+
     func body(content: Content) -> some View {
         content
+            .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.trailing }, action: { trailingInset = $0 })
             .navigationBarBackButtonHidden(true)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
+                ToolbarItem(placement: onDuo ? .topBarTrailing : .topBarLeading) {
                     Button { dismiss() } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "chevron.backward").fontWeight(.semibold)
