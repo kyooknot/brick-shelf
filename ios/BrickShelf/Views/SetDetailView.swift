@@ -16,6 +16,12 @@ struct SetDetailView: View {
     @State private var newName = ""
     @State private var confirmRemove = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.verticalSizeClass) private var vSize
+    @State private var trailingInset: CGFloat = 0
+    /// The iPhone Duo reserves a trailing status column (see StandardBack). Its left
+    /// physical edge sits under the device case, so nudge the content clear of it —
+    /// Duo only, so iPads and candybar phones keep the plain 20pt gutter.
+    private var onDuo: Bool { trailingInset > 20 && vSize == .regular }
 
     var body: some View {
         Group {
@@ -27,9 +33,11 @@ struct SetDetailView: View {
                         if store.isAdmin { grownUps(s) }
                     }
                     .padding(20)
+                    .padding(.leading, onDuo ? 28 : 0)
                     .frame(maxWidth: 900)
                     .frame(maxWidth: .infinity)
                 }
+                .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.trailing }, action: { trailingInset = $0 })
                 .background(Theme.ground)
                 .navigationTitle(s.displayNumber)
                 .navigationBarTitleDisplayMode(.inline)

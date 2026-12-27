@@ -6,6 +6,11 @@ let everyone = "Everyone"
 struct ShelfView: View {
     @Environment(ShelfStore.self) private var store
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var vSize
+    @State private var trailingInset: CGFloat = 0
+    /// Duo only: its left edge is under the case, so nudge content clear of it. See
+    /// SetDetailView.onDuo / StandardBack for the same trailing-column signal.
+    private var onDuo: Bool { trailingInset > 20 && vSize == .regular }
     /// Who's building: filters the shelf to their sets and picks whose page bookmarks to use.
     @AppStorage("builder") private var builder = everyone
     @AppStorage("brand") private var brand = "all"
@@ -90,8 +95,9 @@ struct ShelfView: View {
                 if !keepBuilding.isEmpty { keepBuildingRow }
                 grid
             }
-            .padding(.horizontal, 20).padding(.bottom, 40)
+            .padding(.horizontal, 20).padding(.leading, onDuo ? 28 : 0).padding(.bottom, 40)
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.trailing }, action: { trailingInset = $0 })
         .background(Theme.ground)
         .refreshable { await store.load() }
         .searchable(text: $query, prompt: "Find a set on the shelf")
