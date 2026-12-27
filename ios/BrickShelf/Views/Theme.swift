@@ -147,6 +147,9 @@ struct BrandBadge: View {
             case "NIFELIZ":
                 // single-colour wordmark → template, tinted to ink so it reads on both themes
                 Image("NifelizLogo").resizable().scaledToFit().foregroundStyle(Theme.ink)
+            case "MOULD_KING":
+                // red square lockup, self-contained so it reads on both card backgrounds
+                Image("MouldKingLogo").resizable().scaledToFit()
             case nil, "LEGO":
                 ZStack {
                     RoundedRectangle(cornerRadius: height * 0.1).fill(Color(hex: 0xe3000b))
