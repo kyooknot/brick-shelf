@@ -140,6 +140,13 @@ struct BrandBadge: View {
                 // Mattel Brick Shop's own lockup (black card, red seal). Self-contained,
                 // so it reads on both the light and dark card backgrounds.
                 Image("BrickShopLogo").resizable().scaledToFit()
+            case "COBI":
+                Image("CobiLogo").resizable().scaledToFit()
+            case "CADA":
+                Image("CadaLogo").resizable().scaledToFit()
+            case "NIFELIZ":
+                // single-colour wordmark → template, tinted to ink so it reads on both themes
+                Image("NifelizLogo").resizable().scaledToFit().foregroundStyle(Theme.ink)
             case nil, "LEGO":
                 ZStack {
                     RoundedRectangle(cornerRadius: height * 0.1).fill(Color(hex: 0xe3000b))
