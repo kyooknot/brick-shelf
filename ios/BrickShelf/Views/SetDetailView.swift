@@ -83,7 +83,7 @@ struct SetDetailView: View {
             Text(s.title).font(Theme.display(30)).foregroundStyle(Theme.ink)
             if !s.facts.isEmpty { Text(s.facts).foregroundStyle(Theme.ink2) }
             if !s.owners.isEmpty {
-                HStack(spacing: 6) { ForEach(s.owners, id: \.self) { OwnerChip(name: $0) } }
+                FlowLayout(spacing: 6) { ForEach(s.owners, id: \.self) { OwnerChip(name: $0) } }
             }
             if s.isDownloading {
                 Label("Fetching the manuals…", systemImage: "arrow.down.circle").foregroundStyle(Theme.busy)

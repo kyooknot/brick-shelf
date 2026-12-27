@@ -136,6 +136,10 @@ struct BrandBadge: View {
             switch brand {
             case "MEGA":
                 Image("MegaLogo").resizable().scaledToFit()
+            case "BRICK_SHOP":
+                // Mattel Brick Shop's own lockup (black card, red seal). Self-contained,
+                // so it reads on both the light and dark card backgrounds.
+                Image("BrickShopLogo").resizable().scaledToFit()
             case nil, "LEGO":
                 ZStack {
                     RoundedRectangle(cornerRadius: height * 0.1).fill(Color(hex: 0xe3000b))
@@ -190,6 +194,38 @@ struct OwnerChip: View {
             .foregroundStyle(selected ? Theme.yellowInk : Theme.ink)
             .background(selected ? Theme.yellow : Theme.tile, in: Capsule())
             .overlay(Capsule().strokeBorder(selected ? .clear : Theme.line, lineWidth: 2))
+    }
+}
+
+/// Lays subviews left-to-right and wraps to the next line when the next one
+/// won't fit — so a row of owner chips never overflows a narrow card (e.g. the
+/// Duo's closed single-pane). Height grows with the number of lines.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxW = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, lineW: CGFloat = 0
+        for sv in subviews {
+            let s = sv.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW { lineW = max(lineW, x - spacing); x = 0; y += rowH + spacing; rowH = 0 }
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
+        lineW = max(lineW, x - spacing)
+        return CGSize(width: maxW.isFinite ? maxW : max(lineW, 0), height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let maxW = bounds.width
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0
+        for sv in subviews {
+            let s = sv.sizeThatFits(.unspecified)
+            if x > 0 && x + s.width > maxW { x = 0; y += rowH + spacing; rowH = 0 }
+            sv.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading, proposal: ProposedViewSize(s))
+            x += s.width + spacing
+            rowH = max(rowH, s.height)
+        }
     }
 }
 

@@ -240,9 +240,11 @@ struct SetCard: View {
                 BrandBadge(brand: set.brand, height: compact ? 18 : 22)
                 ThemeBadge(theme: set.themeName, height: compact ? 18 : 22)
             }
-            HStack(spacing: 5) {
-                ForEach(set.owners, id: \.self) { OwnerChip(name: $0) }
-                Spacer(minLength: 0)
+            HStack(alignment: .top, spacing: 5) {
+                FlowLayout(spacing: 5) {
+                    ForEach(set.owners, id: \.self) { OwnerChip(name: $0) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 status
             }
             .frame(minHeight: 24)
